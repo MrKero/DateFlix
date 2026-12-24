@@ -1,0 +1,30 @@
+EIGENER SERVER FÜR DATEFLIX
+
+Du brauchst
+- einen Rechner, der dauerhaft läuft (kleiner Mietserver, Raspberry Pi oder PC) mit Docker
+- eine Domain, die auf seine öffentliche IPv4-Adresse zeigt, z. B. film.beispiel.de
+- offene Ports: 80 und 443 (TCP), 3478 (TCP und UDP), 49160-49359 (UDP)
+
+Zu Hause: Die Ports müssen im Router auf den Rechner weitergeleitet sein. Hat dein Anschluss
+keine eigene öffentliche IPv4 (DS-Lite, häufig bei Glasfaser und Kabel), geht es so nicht.
+Dann nimm einen kleinen Mietserver.
+
+Einrichten
+1. Ordner "server" auf den Rechner kopieren.
+2. env.beispiel.txt als ".env" speichern und ausfüllen.
+3. Im Ordner ausführen:  docker compose up -d
+4. https://film.beispiel.de/peer öffnen. Es muss ein kurzer Text mit "PeerJS Server" erscheinen.
+5. In der App unten "Eigener Server" öffnen und eintragen:
+     Vermittlung    https://film.beispiel.de/peer
+     TURN-Server    film.beispiel.de:3478
+     TURN-Nutzer und TURN-Passwort aus der .env
+   Dann "Prüfen und speichern".
+
+Gäste müssen nichts einstellen, der Server steckt im Einladungslink. Wer den Link hat, kennt
+damit auch den TURN-Zugang. Nach Bedarf TURN_PASS ändern und "docker compose up -d" ausführen.
+
+App selbst hosten (optional): App-Dateien nach server/app kopieren. Dann läuft die App unter
+https://film.beispiel.de. Für Netflix und Co. muss diese Adresse in der manifest.json der
+Erweiterung bei "raum.js" ergänzt werden.
+
+Den ausgefüllten Ordner nicht ins öffentliche GitHub-Repository hochladen.

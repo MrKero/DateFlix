@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="de" data-app="zweisitzer">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e3136">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>DateFlix</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="start">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.500 3.640A1 1 0 0 0 7 4.500z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.500" y="4" width="4.500" height="16" rx="1.300" fill="currentColor"/><rect x="14" y="4" width="4.500" height="16" rx="1.300" fill="currentColor"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11.500" rx="3" fill="currentColor"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M5.500 11.500 12 5l6.500 6.500" fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<main id="start">
+  <h1>DateFlix</h1>
+  <p class="lead" id="lead"></p>
+  <svg class="sofa" id="sofa" viewBox="0 0 360 190" aria-hidden="true"></svg>
+
+  <form id="startForm" autocomplete="off">
+    <label for="name">Dein Name</label>
+    <input id="name" maxlength="20" placeholder="Name" autocomplete="given-name">
+    <div id="hostBox">
+      <fieldset>
+        <legend>Wie viele schaut ihr?</legend>
+        <div class="seg">
+          <label><input type="radio" name="cap" value="2" checked><span>2</span></label>
+          <label><input type="radio" name="cap" value="3"><span>3</span></label>
+          <label><input type="radio" name="cap" value="4"><span>4</span></label>
+        </div>
+      </fieldset>
+      <label for="pwHost">Passwort (freiwillig)</label>
+      <input id="pwHost" type="text" maxlength="60" autocapitalize="none" spellcheck="false" autocomplete="off">
+      <label class="check"><input type="checkbox" id="gate" checked> Ich lasse jeden Gast einzeln herein</label>
+      <button type="button" class="primary" id="btnCreate">Raum aufmachen</button>
+    </div>
+    <div class="joinrow">
+      <label for="code" id="codeLabel">Oder Raumcode eingeben</label>
+      <div class="join">
+        <input id="code" maxlength="6" placeholder="ABC234" autocapitalize="characters" spellcheck="false">
+        <button type="submit" id="btnJoin">Beitreten</button>
+      </div>
+      <div id="pwJoinBox" hidden>
+        <label for="pwJoin">Passwort des Raums</label>
+        <input id="pwJoin" type="text" maxlength="60" autocapitalize="none" spellcheck="false" autocomplete="off">
+      </div>
+      <p id="viaServer" class="note" hidden></p>
+    </div>
+    <p id="startMsg" class="msg" role="status"></p>
+    <button type="button" id="btnOwn" class="ghost">Eigenen Raum aufmachen</button>
+  </form>
+
+  <details id="srvBox">
+    <summary>Eigener Server <span id="srvState"></span></summary>
+    <p class="note">Ohne Angabe läuft die Vermittlung über den kostenlosen Dienst PeerJS. Deine Gäste bekommen den Server automatisch mit dem Einladungslink.</p>
+    <label for="srvUrl">Vermittlung</label>
+    <input id="srvUrl" inputmode="url" placeholder="https://film.beispiel.de/peer" autocapitalize="none" spellcheck="false">
+    <label for="srvTurn">TURN-Server</label>
+    <input id="srvTurn" placeholder="film.beispiel.de:3478" autocapitalize="none" spellcheck="false">
+    <div class="two">
+      <div><label for="srvUser">TURN-Nutzer</label><input id="srvUser" autocapitalize="none" spellcheck="false" autocomplete="off"></div>
+      <div><label for="srvPass">TURN-Passwort</label><input id="srvPass" type="text" autocapitalize="none" spellcheck="false" autocomplete="off"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="srvRelay"> Alles über TURN leiten, damit Gäste meine IP-Adresse nicht sehen</label>
+    <div class="join"><button type="button" id="btnSrvSave">Prüfen und speichern</button><button type="button" id="btnSrvOff" class="ghost">Abschalten</button></div>
+    <p id="srvMsg" class="note" role="status"></p>
+  </details>
+  <footer>mit <span class="heart">♥</span> gemacht von Kerem</footer>
+</main>
+
+<main id="room" hidden>
+  <header>
+    <button id="btnLeave" class="ghost">Verlassen</button>
+    <div id="seats" role="status"></div>
+    <button id="btnInvite" class="ghost">Einladen</button>
+  </header>
+
+  <section id="stage" aria-label="Film">
+    <video id="film" playsinline webkit-playsinline preload="auto"></video>
+    <div id="ytbox"></div>
+
+    <div id="panel" class="cover">
+      <div id="invite">
+        <p>Raumcode</p>
+        <strong id="bigcode"></strong>
+        <button class="primary" id="btnShare">Link verschicken</button>
+        <p id="pwNote" hidden>Das Passwort steht nicht im Link. Sag es getrennt.</p>
+      </div>
+      <div id="choose">
+        <h2>Was schaut ihr?</h2>
+        <div class="choices">
+          <button data-src="file"><b>Eigene Datei</b><span>Du überträgst den Film live</span></button>
+          <button data-src="yt"><b>YouTube</b><span>Link einfügen</span></button>
+          <button data-src="stream"><b>Netflix und Co.</b><span>Nur PC und Mac, mit Erweiterung</span></button>
+        </div>
+        <form id="ytForm" hidden>
+          <input id="ytUrl" type="url" inputmode="url" placeholder="YouTube-Link" aria-label="YouTube-Link">
+          <button class="primary">Öffnen</button>
+        </form>
+        <p id="chooseMsg" class="msg" role="status"></p>
+      </div>
+    </div>
+
+    <div id="streamBox" class="cover" hidden></div>
+    <button id="unlock" class="cover" hidden><span>Tippen für Bild und Ton</span></button>
+    <div id="stageMsg" hidden role="status"></div>
+    <div id="floaties" aria-hidden="true"></div>
+    <div id="toasts" aria-live="polite"></div>
+
+    <div id="bar" hidden>
+      <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position im Film">
+      <div class="barrow">
+        <button id="btnPlay" aria-label="Abspielen"><svg><use href="#i-play"/></svg></button>
+        <button id="btnBack" class="skip" aria-label="10 Sekunden zurück">−10</button>
+        <button id="btnFwd" class="skip" aria-label="10 Sekunden vor">+10</button>
+        <span id="time">0:00 / 0:00</span>
+        <span class="grow"></span>
+        <label class="vol" title="Filmlautstärke"><svg><use href="#i-vol"/></svg><input id="vol" type="range" min="0" max="100" value="100" aria-label="Filmlautstärke"></label>
+        <button id="btnCinema" aria-label="Kinomodus"><svg><use href="#i-full"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="talk" aria-label="Austausch">
+    <div class="reactrow">
+      <div class="pair"><button id="btnMic" aria-pressed="false"><svg><use href="#i-mic"/></svg><span>Mikro an</span></button><button id="btnReady" aria-pressed="false" hidden>Bereit?</button></div>
+      <div id="emojis" role="group" aria-label="Reaktionen"></div>
+    </div>
+    <div id="log" role="log" aria-label="Chat"></div>
+    <form id="chatForm" autocomplete="off">
+      <input id="chatIn" maxlength="500" placeholder="Nachricht" aria-label="Nachricht" enterkeyhint="send">
+      <button aria-label="Senden"><svg><use href="#i-send"/></svg></button>
+    </form>
+    <div class="options">
+      <button id="btnChange" class="ghost">Anderen Film wählen</button>
+      <label class="vol voice">Stimme <input id="voiceVol" type="range" min="0" max="100" value="100" aria-label="Lautstärke der Stimme"></label>
+      <label id="qualBox" hidden>Qualität pro Gast
+        <select id="qual"><option value="low">Sparsam (480p)</option><option value="mid" selected>Normal (720p)</option><option value="high">Hoch (1080p)</option></select>
+      </label>
+      <span id="rate"></span>
+    </div>
+    <footer>mit <span class="heart">♥</span> gemacht von Kerem</footer>
+  </section>
+</main>
+
+<div id="knocks" role="alertdialog" aria-label="Wartende Gäste"></div>
+<input id="fileIn" type="file" accept="video/*,.mkv,.mp4,.m4v,.mov,.webm" hidden>
+<script src="peerjs.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -4,7 +4,7 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const PROTO = 6; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -172,6 +172,25 @@ $('startForm').onsubmit = e => {
   if (!$('pwJoinBox').hidden && !$('pwJoin').value) { $('pwJoin').focus(); return startMsg('Dieser Raum hat ein Passwort.'); }
   begin({ host: false, code: c, pw: $('pwJoinBox').hidden ? '' : $('pwJoin').value });
 };
+/* Einfügen versteht den reinen Code und auch den ganzen Einladungslink */
+function takeCode(text) {
+  text = String(text || '').trim();
+  const link = text.match(/#([A-Za-z0-9]{6})(-pw)?(&s=[\w-]+)?/);
+  if (link && (link[2] || link[3])) { // Passwort oder eigener Server: wie ein geöffneter Link behandeln
+    const n = cleanN($('name').value); if (n) store.set('name', n);
+    location.hash = link[0]; location.reload(); return true;
+  }
+  const c = link ? cleanCode(link[1]) : /^[A-Za-z0-9 \-]{6,9}$/.test(text) && text.replace(/[^A-Za-z0-9]/g, '').length === 6 ? cleanCode(text) : (text.match(/\b(?=[A-Z0-9]*\d)[A-Z0-9]{6}\b/) || [''])[0];
+  if (!c) return false;
+  $('code').value = c; startMsg(cleanN($('name').value) ? '' : 'Code eingefügt. Jetzt fehlt nur noch dein Name.');
+  return true;
+}
+if (!(navigator.clipboard && navigator.clipboard.readText)) $('btnPaste').hidden = true;
+$('btnPaste').onclick = async () => {
+  let t; try { t = await navigator.clipboard.readText(); } catch { return startMsg('Einfügen wurde nicht erlaubt. Halte das Feld gedrückt und wähle „Einfügen“.'); }
+  if (!takeCode(t)) startMsg('In der Zwischenablage ist kein Raumcode.');
+};
+$('code').addEventListener('paste', e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t && takeCode(t)) e.preventDefault(); });
 const lockStart = on => { $('btnCreate').disabled = $('btnJoin').disabled = on; };
 
 let run = 0; // zählt Startversuche, damit alte Antworten ins Leere laufen
@@ -1339,10 +1358,16 @@ function stageMsg(t, ms = 5000) {
 async function invite() {
   const url = location.origin + location.pathname + linkHash();
   if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ title: 'DateFlix', text: 'Film schauen? Komm in meinen Raum:', url }); } catch {} return; }
-  try { await navigator.clipboard.writeText(url); say(S.pw ? 'Link kopiert. Das Passwort steht nicht drin, sag es getrennt.' : 'Link kopiert. Schick ihn weiter.'); $('btnShare').textContent = 'Link kopiert'; setTimeout(() => { $('btnShare').textContent = 'Link verschicken'; }, 2500); }
+  try { await navigator.clipboard.writeText(url); say(S.pw ? 'Link kopiert. Das Passwort steht nicht drin, sag es getrennt.' : 'Link kopiert. Schick ihn weiter.'); ticked($('btnShare'), '#i-share'); }
   catch { prompt('Diesen Link verschicken:', url); }
 }
 $('btnInvite').onclick = $('btnShare').onclick = invite;
+/* Kurzer Haken statt Symbol, wenn etwas kopiert wurde */
+function ticked(b, icon) { const u = b.querySelector('use'); u.setAttribute('href', '#i-check'); b.classList.add('done'); clearTimeout(b.t); b.t = setTimeout(() => { u.setAttribute('href', icon); b.classList.remove('done'); }, 1800); }
+$('btnCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(S.code); ticked($('btnCopy'), '#i-copy'); say(S.pw ? 'Code kopiert. Das Passwort sag bitte getrennt.' : 'Code kopiert.'); }
+  catch { prompt('Raumcode:', S.code); }
+};
 
 let lock = null;
 setInterval(async () => {

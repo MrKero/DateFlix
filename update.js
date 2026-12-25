@@ -54,18 +54,23 @@ const vv = window.visualViewport, rootStyle = document.documentElement.style;
 const touchy = matchMedia('(pointer:coarse)').matches;
 const typing = () => { const e = document.activeElement; return e && (e.tagName === 'INPUT' && !/checkbox|radio|range|file/.test(e.type)) ? e : null; };
 let kbInfo = '', kbLast = '';
-let baseH = 0, baseW = 0, guess = 0;
-const kbKey = () => 'kb' + (innerWidth > innerHeight ? 'q' : 'h');
+let baseH = 0, baseW = 0, guess = 0, openedAt = -1e9;
+// Je nach Feld ist die Tastatur unterschiedlich hoch (Vorschlagsleiste), darum pro Feld merken
+const kbKey = el => 'kb' + (innerWidth > baseH ? 'q' : 'h') + (el ? '-' + el.id : '');
 function fit() {
   if (!vv) return;
   // innerHeight schrumpft auf manchen iPhones mit, darum zählt die größte bekannte Höhe
   if (Math.abs(innerWidth - baseW) > 2) { baseW = innerWidth; baseH = 0; guess = 0; }
-  if (!typing()) baseH = Math.max(innerHeight, document.documentElement.clientHeight);
+  // Kleiner werden darf sie nur ein wenig (Safari-Leisten). Ein großer Unterschied ist die noch schließende Tastatur.
+  const tall = Math.max(innerHeight, vv.height);
+  if (!typing() && baseH - tall < 130) baseH = tall;
   baseH = Math.max(baseH, innerHeight, vv.height);
   const el = typing(), real = vv.scale < 1.05 ? baseH - vv.height : 0;
-  if (el && real > 140) { store.set(kbKey(), Math.round(real)); guess = 0; }
+  const opening = now() - openedAt < 450;
+  if (el && real > 140 && !opening) { store.set(kbKey(el), Math.round(real)); store.set(kbKey(), Math.round(real)); guess = 0; }
   // Meldet der Browser die Tastatur gar nicht, bleibt es am Handy bei der Schätzung. Sonst läge das Feld wieder dahinter.
-  const kb = el ? real > 140 ? real : guess : 0, chatting = kb > 0 && el === $('chatIn');
+  // Während sie aufgeht, zählen Zwischenwerte nicht: sonst zuckt das Feld.
+  const kb = el ? real > 140 && !(opening && guess) ? real : guess : 0, chatting = kb > 0 && el === $('chatIn');
   document.body.classList.toggle('kb', kb > 0);
   document.body.classList.toggle('kbchat', chatting);
   const seen = baseH - kb;
@@ -85,13 +90,31 @@ function fit() {
 if (vv) {
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
   addEventListener('orientationchange', () => setTimeout(fit, 300));
+  /* Beim Antippen erst Platz machen, dann das Feld selbst aktivieren. So sieht Safari es schon an der
+     richtigen Stelle und verschiebt die Seite nicht. */
+  if (touchy && isIOS) {
+    let tap = null;
+    document.addEventListener('touchstart', e => { const p = e.touches[0]; tap = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, at: now() } : null; }, { passive: true, capture: true });
+    document.addEventListener('touchend', e => {
+      const el = e.target, p = e.changedTouches[0];
+      if (!tap || el.tagName !== 'INPUT' || /checkbox|radio|range|file/.test(el.type) || el === document.activeElement || el.disabled) return;
+      if (now() - tap.at > 350 || Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > 8) return;
+      e.preventDefault();
+      el.style.opacity = '0';
+      el.focus({ preventScroll: true });
+      try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+    }, { passive: false });
+  }
   document.addEventListener('focusin', e => {
     const el = typing(); if (!el) return fit();
     if (touchy && isIOS) {
       // Unsichtbare Felder holt Safari nicht selbst ins Bild: genau das würde den Sprung auslösen
-      el.style.opacity = '0'; setTimeout(() => { el.style.opacity = ''; }, 40);
+      el.style.opacity = '0'; setTimeout(() => { el.style.opacity = ''; }, 90);
       // Platz schon machen, bevor die Tastatur da ist
-      if (baseH - vv.height < 140) { guess = +store.get(kbKey()) || Math.round(baseH * .4); clearTimeout(fit.t); if (!/iPhone/.test(navigator.userAgent)) fit.t = setTimeout(() => { guess = 0; fit(); }, 1200); }
+const open = baseH - vv.height;
+      openedAt = now(); setTimeout(fit, 470);
+      guess = +store.get(kbKey(el)) || (open > 140 ? open : +store.get(kbKey())) || Math.round(baseH * .4);
+      if (!/iPhone/.test(navigator.userAgent)) { clearTimeout(fit.t); fit.t = setTimeout(() => { guess = 0; fit(); }, 1200); }
     }
     fit();
   });

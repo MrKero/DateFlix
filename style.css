@@ -357,3 +357,10 @@ body{position:fixed;inset:0;min-height:0}
 .tone1{color:#8a2be2}.tone2{color:#0a6e8f}.tone3{color:#b8420b}.tone4{color:#1d7a37}.tone5{color:#b01e6b}.tone6{color:#2456d6}
 #toasts .tone1{color:#d3a6ff}#toasts .tone2{color:#6fd6f5}#toasts .tone3{color:#ffab7a}#toasts .tone4{color:#74dd8f}#toasts .tone5{color:#ff93c8}#toasts .tone6{color:#9dbbff}
 @media(prefers-color-scheme:dark){.tone1{color:#d3a6ff}.tone2{color:#6fd6f5}.tone3{color:#ffab7a}.tone4{color:#74dd8f}.tone5{color:#ff93c8}.tone6{color:#9dbbff}}
+
+/* Satz über dem Sofa */
+#leadSay{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#leadRow{display:block;white-space:nowrap}
+#leadRow>span,#leadSlot>span{display:inline-block}
+#leadSlot{position:relative;z-index:2;color:var(--text);font-weight:600}
+#leadSlot .out{position:absolute;left:0;top:0}

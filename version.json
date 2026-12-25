@@ -1,10 +1,11 @@
 {
- "version": "1.7.0",
- "neu": "Tastatur springt nicht mehr, Namen im Gruppenchat wie bei WhatsApp.",
+ "version": "1.8.0",
+ "neu": "Sofa und Text auf der Startseite sind jetzt animiert.",
  "files": {
-  "index.html": "79af402ffc6e10cd919e79d460e8c804e28506dcdb7dc850d5a369fa51685919",
-  "style.css": "17cae375be4c3432c5246d4d48867d274618b2b5a773d4fd629e05fb64f64c5f",
-  "app.js": "dc2d967515402ae5c529701032ca5c3c8e14af2a7bdddce65758c5b214c308d8",
+  "index.html": "169c5bc0a4b6950df7eeec8600779196b3f7a30bfd811511f5c099dce92947a8",
+  "style.css": "cb8a67eb74ead739edb3dabb617a9c2abe615429d779eab6e3db2422cf93537d",
+  "sofa.js": "a64d9602a8fbcf8098bc89de9d876cba32bcac3f1320fbd63b7d16eda16239e0",
+  "app.js": "0f7d8ce6e7ab1bc72d8dc7a63c475e2adca0d02af2f2569abd88f34c3af342b7",
   "medien.js": "782e42836c58c710fb156f31b7d2957b3a410f03cef7668c93adb20ea7d2dae4",
   "strom.js": "762ff2c7d400e613daed5273ba99b3e0b85c83d1700fc52b0e9f58833e2c8d75",
   "format.js": "ddd28a754212a7cc15d0b5d007e47126cf96901ceada95f2bef6104e8da80054",

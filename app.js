@@ -4,7 +4,7 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const PROTO = 6; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -126,18 +126,7 @@ const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0
 const tidy = s => String(s || '').replace(/[\p{Cc}\p{Cs}\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/gu, ' ').replace(/(\p{M}{2})\p{M}+/gu, '$1');
 const cleanN = s => tidy(s).replace(/\s+/g, ' ').trim().slice(0, 20);
 const startMsg = t => { $('startMsg').textContent = t || ''; };
-const ZAHL = { 2: 'zwei', 3: 'drei', 4: 'vier' };
 
-function drawSofa(n) {
-  const L = 18, R = 342, a = 34, w = (R - L - 2 * a) / n, x0 = L + a;
-  let s = '';
-  for (let i = 0; i < n; i++) s += `<rect class="back" x="${x0 + i * w + (i ? 2 : 0)}" y="18" width="${w - (i ? 2 : 0) - (i < n - 1 ? 2 : 0)}" height="100" rx="16"/>`;
-  s += `<rect class="arm" x="${L}" y="66" width="44" height="92" rx="20"/><rect class="arm" x="${R - 44}" y="66" width="44" height="92" rx="20"/><rect class="base" x="50" y="134" width="260" height="24" rx="6"/>`;
-  const c0 = L + 42, cw = (R - L - 84) / n;
-  for (let i = 0; i < n; i++) s += `<rect class="seat${i ? '' : ' seat-me'}" x="${c0 + i * cw + 1}" y="96" width="${cw - 2}" height="42" rx="12"/>`;
-  $('sofa').innerHTML = s + '<path class="legs" d="M62 158l-6 22M298 158l6 22"/>';
-  $('lead').textContent = `Ein Film, ${ZAHL[n]} Orte, ein Sofa.`;
-}
 const chosenCap = () => clamp(+document.querySelector('[name=cap]:checked').value, 2, 4);
 document.querySelectorAll('[name=cap]').forEach(r => r.onchange = () => drawSofa(chosenCap()));
 drawSofa(2);

@@ -4,8 +4,64 @@
    automatisch beim Öffnen oder von Hand. Jede Datei wird vorher mit ihrer Prüfsumme verglichen. */
 const dlg = $('settings');
 document.querySelectorAll('.gear').forEach(b => b.onclick = () => { fillSettings(); dlg.showModal(); });
-$('btnClose').onclick = () => dlg.close();
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+$('btnClose').onclick = () => slideOut();
+dlg.addEventListener('click', e => { if (e.target === dlg) slideOut(); });
+
+/* Nach unten wegziehen, wie bei iOS. Gilt für jedes Blatt. */
+function sheet(box, body) {
+  let drag = null;
+  const out = () => {
+    if (!box.open || box.classList.contains('out')) return;
+    box.classList.add('out'); box.style.transition = 'transform .24s ease-in'; box.style.transform = 'translateY(105vh)';
+    setTimeout(() => { box.close(); box.classList.remove('out'); box.style.transition = box.style.transform = ''; }, 230);
+  };
+  box.addEventListener('touchstart', e => {
+    const p = e.touches[0];
+    drag = e.touches.length === 1 ? { need: e.target.closest('input[type=range]') ? 18 : 6, x: p.clientX, y: p.clientY, at: performance.now(), top: !body.contains(e.target) || body.scrollTop <= 0, inBody: body.contains(e.target), on: false, d: 0 } : null;
+  }, { passive: true });
+  box.addEventListener('touchmove', e => {
+    if (!drag) { if (!body.contains(e.target)) e.preventDefault(); return; }
+    const p = e.touches[0], dy = p.clientY - drag.y, dx = Math.abs(p.clientX - drag.x);
+    if (!drag.on && drag.top && dy > drag.need && dy > dx * 1.5) { drag.on = true; drag.y = p.clientY; box.style.transition = 'none'; }
+    if (drag.on) { e.preventDefault(); drag.d = Math.max(0, p.clientY - drag.y); box.style.transform = 'translateY(' + drag.d + 'px)'; }
+  }, { passive: false });
+  const letGo = () => {
+    if (drag && drag.on) { const v = drag.d / Math.max(1, performance.now() - drag.at); if (drag.d > 130 || drag.d > 30 && v > .5) out(); else { box.style.transition = 'transform .28s cubic-bezier(.2,1,.4,1)'; box.style.transform = ''; } }
+    drag = null;
+  };
+  box.addEventListener('touchend', letGo); box.addEventListener('touchcancel', letGo);
+  return out;
+}
+const body = dlg.querySelector('.sheetbody');
+const slideOut = sheet(dlg, body), slideEmo = sheet($('emo'), $('emoBody'));
+$('emo').addEventListener('click', e => { if (e.target === $('emo')) slideEmo(); });
+
+/* ---------- Feste Seite: kein Zoom, kein Verschieben ----------
+   Gescrollt wird nur in Listen (Chat, Einstellungen, Emojis). */
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => {
+  if (e.touches.length > 1) return e.preventDefault();
+  if (e.target.type === 'range') return;
+  for (let n = e.target; n && n.nodeType === 1 && n !== document.body; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
+  e.preventDefault();
+}, { passive: false });
+// Tastatur offen: Raum in den sichtbaren Teil einpassen, damit das Textfeld nicht verschwindet
+const vv = window.visualViewport;
+function fit() {
+  const kb = !!vv && innerHeight - vv.height > 120 && vv.scale < 1.05, st = document.documentElement.style;
+  document.body.classList.toggle('kb', kb);
+  document.body.classList.toggle('kbchat', kb && document.activeElement === $('chatIn'));
+  if (kb) { st.setProperty('--app', vv.height + 'px'); st.setProperty('--off', vv.offsetTop + 'px'); } else { st.removeProperty('--app'); st.removeProperty('--off'); if (scrollY) scrollTo(0, 0); }
+  if (kb) $('log').scrollTop = $('log').scrollHeight;
+}
+if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+document.addEventListener('focusin', () => setTimeout(fit, 60)); document.addEventListener('focusout', () => setTimeout(fit, 60));
+
+/* Raum abschließen (nur Admin) */
+$('only').onchange = () => setOnly($('only').checked);
+$('lock').onchange = () => { S.locked = $('lock').checked; saveHost(); paintSeats(); };
 
 /* ---------- Name ---------- */
 const NAME_WAIT = 30000;
@@ -41,20 +97,44 @@ async function fillMics() {
   sel.value = store.get('mic') || ''; if (sel.selectedIndex < 0) sel.value = '';
 }
 $('micSel').onchange = async () => { store.set('mic', $('micSel').value || null); if (S.mic) { await setMic(true); fillMics(); } };
+const people = new Map();
 function paintLinks() {
   if (!dlg.open) return;
-  const box = $('links'); box.replaceChildren();
-  const row = (a, b, cls) => { const p = document.createElement('div'), x = document.createElement('span'), y = document.createElement('span'); p.className = 'row'; x.textContent = a; y.textContent = b; y.className = 'val ' + (cls || ''); p.append(x, y); box.append(p); };
   $('linkBox').hidden = !S.members.size;
+  for (const [id, p] of people) if (!S.members.has(id)) { p.el.remove(); people.delete(id); }
   for (const m of S.members.values()) {
+    let p = people.get(m.id);
+    if (!p) {
+      const el = document.createElement('div'), top = document.createElement('div'), n = document.createElement('b'), st = document.createElement('span'), r = document.createElement('input'), v = document.createElement('span');
+      el.className = 'row person'; top.className = 'ptop'; st.className = 'val';
+      Object.assign(r, { type: 'range', min: 0, max: 200, value: m.vol == null ? 100 : m.vol }); v.className = 'pct';
+      r.oninput = () => { const x = S.members.get(m.id), val = Math.abs(r.value - 100) < 6 ? 100 : +r.value; if (x) setVol(x, val); v.textContent = val + ' %'; };
+      top.append(n, st);
+      const low = document.createElement('div'); low.className = 'plow'; low.append(r, v);
+      const q = document.createElement('button'); q.type = 'button'; q.className = 'mini'; q.onclick = () => { const x = S.members.get(m.id); if (x) setMuted(x, !x.muted); }; low.append(q);
+      if (S.host) { const k = document.createElement('button'); k.type = 'button'; k.className = 'mini danger'; k.textContent = 'Entfernen'; k.onclick = () => { const x = S.members.get(m.id); if (x) kick(x); }; low.append(k); }
+      el.append(top, low); $('links').append(el);
+      people.set(m.id, p = { el, n, st, r, v, q }); v.textContent = r.value + ' %'; fill(r);
+    }
     const L = m.voice, ok = L && L.pc.connectionState === 'connected';
-    row(m.name, !ok ? 'Sprachverbindung wird aufgebaut …' : (m.mic ? 'Mikrofon an' : 'Mikrofon aus') + (L.relay ? ', über Server' : ', direkt'), ok ? 'good' : 'bad');
+    p.n.textContent = m.name + (m.id === hostId() ? ' (Admin)' : ''); p.r.setAttribute('aria-label', 'Lautstärke von ' + m.name);
+    p.st.textContent = !ok ? 'Verbindung wird aufgebaut …' : (m.mic ? 'Mikrofon an' : 'Mikrofon aus') + (L.relay ? ', über Server' : ', direkt');
+    p.q.textContent = m.muted ? 'Anhören' : 'Stumm'; p.q.setAttribute('aria-pressed', !!m.muted);
+    p.st.className = 'val ' + (ok ? 'good' : 'bad');
   }
   $('levelNote').textContent = S.mic ? 'Sprich etwas: Der Balken muss ausschlagen.' : 'Schalte im Raum das Mikrofon ein, um es zu prüfen.';
 }
+function openPeople() { fillSettings(); if (!dlg.open) dlg.showModal(); paintLinks(); $('linkBox').scrollIntoView({ block: 'start' }); }
+$('gain').value = store.get('gain') || 100;
+const paintGain = () => { fill($('gain')); $('gainPct').textContent = $('gain').value + ' %'; };
+$('gain').oninput = () => { if (Math.abs($('gain').value - 100) < 6) $('gain').value = 100; store.set('gain', $('gain').value); paintGain(); for (const m of S.members.values()) applyMic(m); };
+paintGain();
+$('kh').checked = store.get('kh') === 'an';
+$('kh').onchange = () => { store.set('kh', $('kh').checked ? 'an' : 'aus'); if (S.mic) setMic(true); };
 function fillSettings() {
   $('setName').value = inRoom() ? S.name : $('name').value;
   $('srvGroup').hidden = inRoom();
+  $('roomGroup').hidden = !(inRoom() && S.host); $('lock').checked = !!S.locked; $('only').checked = !!S.only;
   $('ver').textContent = VERSION;
   paintName(); fillMics(); paintLinks();
 }

@@ -1,7 +1,7 @@
 'use strict';
 /* Andere Videoformate: MKV, TS und Filme mit AC3-, E-AC3- oder DTS-Ton.
-   Kann der Browser eine Datei nicht direkt abspielen, wird sie auf dem Gerät in MP4 umgepackt.
-   Das Bild bleibt dabei unverändert, nur unpassender Ton wird umgewandelt. Nichts wird hochgeladen. */
+   Kann der Browser eine Datei nicht direkt abspielen, packt strom.js sie beim Abspielen um.
+   Das Bild bleibt dabei möglichst unverändert, nur unpassender Ton wird umgewandelt. */
 const canPlay = t => film.canPlayType(t) !== '';
 const isChromium = !!window.chrome || /Chrome\//.test(navigator.userAgent);
 const LANG = { ger: 'Deutsch', deu: 'Deutsch', de: 'Deutsch', eng: 'Englisch', en: 'Englisch', tur: 'Türkisch', tr: 'Türkisch', fre: 'Französisch', fra: 'Französisch', spa: 'Spanisch', ita: 'Italienisch', jpn: 'Japanisch', kor: 'Koreanisch', ara: 'Arabisch', rus: 'Russisch' };
@@ -16,20 +16,16 @@ function loadLibs() {
     return mb;
   })().catch(e => { libs = null; throw e; });
 }
-const filmDir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('filme', { create: true });
-async function clearFilms(keep) {
-  try { const d = await filmDir(); for await (const n of d.keys()) if (n !== keep) await d.removeEntry(n).catch(() => {}); } catch {}
-}
-if (navigator.storage && navigator.storage.getDirectory) clearFilms();
+// Reste aus Version 1.3.0, die Filme noch zwischenspeicherte
+(async () => { try { await (await navigator.storage.getDirectory()).removeEntry('filme', { recursive: true }); } catch {} })();
 
 const prep = $('prep');
 let prepCancel = null;
 prep.addEventListener('cancel', e => { e.preventDefault(); if (prepCancel) prepCancel(); });
 $('prepCancel').onclick = () => { if (prepCancel) prepCancel(); };
-function prepShow(title, text) { $('prepTitle').textContent = title; $('prepText').textContent = text; $('prepBar').hidden = true; $('prepTracks').replaceChildren(); if (!prep.open) prep.showModal(); }
+function prepShow(title, text) { $('prepTitle').textContent = title; $('prepText').textContent = text; $('prepTracks').replaceChildren(); if (!prep.open) prep.showModal(); }
 
-class Stop extends Error {}
-/* Liefert eine abspielbare Datei, null bei Abbruch, oder wirft einen Fehler mit Erklärung */
+/* Liefert eine abspielbare Datei oder einen Strom, null bei Abbruch, oder wirft einen Fehler mit Erklärung */
 async function prepareFile(file) {
   let mb;
   try { mb = await loadLibs(); } catch { return file; } // Bibliothek fehlt: Browser soll es direkt versuchen
@@ -50,60 +46,30 @@ async function prepareFile(file) {
   for (const t of audios) {
     const codec = await t.getCodec(), str = codec && await t.getCodecParameterString();
     tracks.push({ t, codec, lang: await t.getLanguageCode(), name: await t.getName(), ch: await t.getNumberOfChannels().catch(() => 0),
-      native: !!codec && canPlay('audio/mp4; codecs="' + str + '"'), ok: !!codec && await t.canDecode().catch(() => false) });
+      native: !!codec && canPlay('audio/mp4; codecs="' + str + '"'), copy: !!codec && mseOk('audio/mp4; codecs="' + str + '"'), ok: !!codec && await t.canDecode().catch(() => false) });
   }
   let pick = tracks[0] || null;
-  const usable = tracks.filter(t => t.native || t.ok);
+  const usable = tracks.filter(t => t.native || t.copy || t.ok);
   if (tracks.length && !usable.length) throw Error('Der Ton dieses Films (' + (AUDIO[tracks[0].codec] || 'unbekannt') + ') lässt sich im Browser nicht lesen. Wandle ihn mit HandBrake in AAC um.');
   if (usable.length > 1) {
     pick = await chooseTrack(usable);
     if (!pick) return null;
   } else if (usable.length) pick = usable[0];
 
-  const vNative = canPlay('video/mp4; codecs="' + vstr + '"') || canPlay('video/webm; codecs="' + vstr + '"');
-  const box = /mp4|quicktime/.test(mime) || /webm/.test(mime) && canPlay('video/webm') || /matroska/.test(mime) && isChromium;
-  if (box && vNative && (!pick || pick === tracks[0] && pick.native)) { prep.close(); return /matroska/.test(mime) ? file.slice(0, file.size, 'video/webm') : file; }
-  if (!vNative && !await video.canDecode().catch(() => false)) throw Error('Dieses Gerät kann das Bildformat (' + (vcodec === 'hevc' ? 'H.265' : vcodec.toUpperCase()) + ') nicht abspielen. Wandle den Film mit HandBrake in H.264 um.');
-
-  /* Umpacken */
-  prepShow('Film wird vorbereitet', vNative ? 'Das Bild bleibt unverändert. Das dauert je nach Größe ein paar Sekunden bis wenige Minuten.' : 'Das Bild muss umgerechnet werden. Das kann lange dauern.');
-  $('prepBar').hidden = false; $('prepBar').value = 0;
-  let conv = null, handle = null, dir = null, stopped = false;
-  prepCancel = () => { stopped = true; if (conv) conv.cancel().catch(() => {}); };
-  const name = 'film-' + randomCode(8) + '.mp4';
-  try {
-    let target, buffer = null;
-    try {
-      const est = await navigator.storage.estimate();
-      if (est.quota - est.usage < file.size * 1.05) throw new Stop('Zu wenig Speicherplatz im Browser. Nötig sind etwa ' + (file.size / 1e9).toFixed(1).replace('.', ',') + ' GB.');
-      await clearFilms();
-      dir = await filmDir(); handle = await dir.getFileHandle(name, { create: true });
-      target = new mb.StreamTarget(await handle.createWritable(), { chunked: true });
-    } catch (e) {
-      if (e instanceof Stop) throw e;
-      if (file.size > 1.2e9) throw new Stop('Dieser Browser kann so große Filme nicht umpacken. Nimm Chrome oder Edge am PC oder Mac.');
-      handle = null; target = buffer = new mb.BufferTarget();
-    }
-    const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: false }), target });
-    const acodec = await mb.getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000 });
-    conv = await mb.Conversion.init({
-      input, output, showWarnings: false,
-      video: t => t.id !== video.id ? { discard: true } : vNative ? {} : { codec: 'avc', forceTranscode: true },
-      audio: t => !pick || t.id !== pick.t.id ? { discard: true } : pick.native ? {} : { codec: acodec || 'opus', numberOfChannels: 2, sampleRate: 48000, bitrate: 192000, forceTranscode: true }
-    });
-    if (!conv.isValid || !conv.utilizedTracks.some(t => t.id === video.id)) throw new Stop('Dieser Film lässt sich hier nicht umpacken. Wandle ihn mit HandBrake in MP4 um.');
-    if (pick && !conv.utilizedTracks.some(t => t.id === pick.t.id)) throw new Stop('Der Ton lässt sich in diesem Browser nicht umwandeln. Nimm Chrome oder Edge.');
-    if (stopped) return null;
-    conv.onProgress = p => { $('prepBar').value = p; $('prepText').textContent = Math.floor(p * 100) + ' % fertig'; };
-    await conv.execute();
-    if (stopped) return null;
-    return buffer ? new Blob([buffer.buffer], { type: 'video/mp4' }) : new File([await handle.getFile()], name, { type: 'video/mp4' });
-  } catch (e) {
-    if (dir) dir.removeEntry(name).catch(() => {});
-    if (stopped) return null;
-    console.warn(e);
-    throw e instanceof Stop ? e : Error('Das Vorbereiten hat nicht geklappt. Wandle den Film mit HandBrake in MP4 um.');
-  } finally { prepCancel = null; prep.close(); }
+  const hevc = vcodec === 'hevc', same = c => [vstr, vstr.replace(/^hev1/, 'hvc1')].some(x => c('video/mp4; codecs="' + x + '"'));
+  const vNative = same(canPlay) || !hevc && canPlay('video/webm; codecs="' + vstr + '"');
+  // MKV mit H.265 öffnet nicht jeder Chrome direkt, darum läuft das immer über den Strom
+  const box = /mp4|quicktime/.test(mime) || /webm/.test(mime) && canPlay('video/webm') || /matroska/.test(mime) && isChromium && !hevc;
+  if (box && vNative && (!pick || pick === tracks[0] && pick.native)) return /matroska/.test(mime) ? file.slice(0, file.size, 'video/webm') : file;
+  if (!MSE) throw Error('Dieser Browser ist zu alt für dieses Format. Nimm Chrome, Edge oder ein aktuelles Safari.');
+  const copy = same(mseOk);
+  if (!copy && !(hevc && window.VideoEncoder)) throw Error('Dieses Gerät kann das Bildformat (' + (hevc ? 'H.265' : vcodec.toUpperCase()) + ') nicht abspielen. Wandle den Film mit HandBrake in H.264 um.');
+  if (pick && !pick.copy) {
+    pick.to = await mb.getFirstEncodableAudioCodec(['aac', 'opus'].filter(c => mseOk('audio/mp4; codecs="' + (c === 'aac' ? 'mp4a.40.2' : 'opus') + '"')), { numberOfChannels: 2, sampleRate: 48000 });
+    if (!pick.to) throw Error('Der Ton lässt sich in diesem Browser nicht umwandeln. Nimm Chrome oder Edge.');
+  }
+  if (!copy) say('Dieses Gerät hat keine eigene H.265-Unterstützung. Der Film wird in Software gelesen, das braucht einen schnellen Rechner.');
+  return new Strom(mb, input, video, vstr, pick, !copy);
 }
 function chooseTrack(list) {
   return new Promise(done => {

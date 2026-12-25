@@ -12,9 +12,14 @@ Ein Film, mehrere Orte, ein Sofa: DateFlix ist eine Web-App, mit der 2 bis 4 Per
 - **Gemeinsame Steuerung:** Alle können abspielen, anhalten und spulen
 - **Aufeinander warten:** Hinkt jemand hinterher, laufen die anderen kurz langsamer. Bei längeren Ladepausen hält der Film an und geht danach von selbst weiter
 - **Anhalten bei Abbruch:** Verliert jemand die Verbindung, stoppt der Film bei allen
+- **Eigene Emojis:** Schnellauswahl per Ziehen selbst belegen
 - **Austausch:** Sprachchat, Textchat und Emojis, die über den Film fliegen
 - **Viele Formate:** MP4, MOV, WebM, MKV und TS, auch mit Dolby-Digital- oder DTS-Ton und mehreren Tonspuren
-- **Zutritt:** Passwort und Freigabe jedes Gastes durch den Gastgeber
+- **Lautstärke pro Person:** Jeder regelt für sich, wie laut er die anderen hört, oder schaltet sie stumm (auf den Namen tippen)
+- **Handy oder Fernseher:** gemeinsamer Countdown und gemeinsame Uhr für Apps, die sich nicht fernsteuern lassen
+- **Medientasten:** Kopfhörer, Tastatur und Sperrbildschirm steuern den gemeinsamen Film
+- **Zutritt:** Passwort, Freigabe jedes Gastes und abschließbarer Raum
+- **Kontrolle:** Der Gastgeber kann die Filmsteuerung für sich behalten und Gäste entfernen
 - **Bereit-Haken:** zeigt, ob alle startklar sind
 - **Updates nach Wunsch:** automatisch oder von Hand in den Einstellungen
 - **Eigener Server:** Vermittlung und TURN lassen sich selbst betreiben
@@ -26,7 +31,7 @@ Ein Film, mehrere Orte, ein Sofa: DateFlix ist eine Web-App, mit der 2 bis 4 Per
 3. Gäste mit **Hereinlassen** freigeben
 4. Film wählen und Play drücken
 
-Gäste entfernen: als Gastgeber oben auf den Namen klicken.
+Gäste entfernen kann nur der Gastgeber (Stern am Namen): oben auf eine Person tippen, dann **Entfernen**.
 
 ## Was geht wo?
 
@@ -34,19 +39,20 @@ Gäste entfernen: als Gastgeber oben auf den Namen klicken.
 |---|---|---|---|
 | Eigene Datei | ja | ja | Bild und Ton als Livestream |
 | YouTube | ja | ja | nur Play, Pause und Position |
-| Netflix, Disney+ usw. | nein | Chrome oder Edge mit Erweiterung | nur Play, Pause, Position und Titel-Link |
+| Netflix, Disney+ usw. | nur Anzeige der Stelle | Chrome oder Edge mit Erweiterung | nur Play, Pause, Position und Titel-Link |
+| Jede andere App, per Countdown | ja | ja | nur Play, Pause und Position |
 
 ### Videoformate
 
 | Format | Verhalten |
 |---|---|
 | MP4, MOV, WebM | spielen direkt |
-| MKV | spielt in Chrome und Edge meist direkt, sonst wird es vorher auf dem Gerät umgepackt |
-| TS, M2TS | werden vorher auf dem Gerät umgepackt |
-| Ton in AC3, E-AC3 oder DTS | wird vorher auf dem Gerät umgewandelt |
+| MKV, TS, M2TS | spielen direkt oder werden beim Abspielen laufend umgepackt |
+| Ton in AC3, E-AC3 oder DTS | wird beim Abspielen umgewandelt |
+| H.265 / HEVC, 8 und 10 Bit | über die Grafikhardware, sonst in Software (braucht einen schnellen Rechner, vor allem bei 4K) |
 | AVI, WMV, FLV, Dolby TrueHD | nicht möglich, vorher mit [HandBrake](https://handbrake.fr) umwandeln |
 
-Beim Umpacken bleibt das Bild unverändert. Nötig ist kurzzeitig freier Speicher in Größe des Films. Untertitel aus der Datei werden nicht angezeigt. Ob H.265 läuft, hängt vom sendenden Gerät ab. Zum Senden eignet sich ein PC oder Mac mit Chrome oder Edge.
+Die Dateigröße ist nicht begrenzt: Es wird immer nur das nächste Stück des Films gelesen. Untertitel aus der Datei werden nicht angezeigt. Zum Senden eignet sich ein PC oder Mac mit Chrome oder Edge.
 
 | Qualität | Upload pro Gast |
 |---|---|
@@ -82,11 +88,20 @@ Die App hält ihre installierte Fassung fest und prüft jede Datei mit der Prüf
 - Bei einer Direktverbindung können die Teilnehmer gegenseitig ihre IP-Adresse sehen. Mit eigenem TURN-Server lässt sich das abstellen
 - Das Passwort wird nie übertragen, die Geräte beweisen nur, dass sie es kennen
 
+## Sicherheit
+
+- Der Gastgeber prüft jeden Beitritt: Passwort, Freigabe, freie Plätze. Ohne Anmeldung wird keine Nachricht angenommen
+- Nach acht falschen Passwörtern ist der Raum eine Minute gesperrt
+- Mit Passwort fällt ein manipulierter Vermittlungsserver auf, weil der Beweis an die verschlüsselte Verbindung gebunden ist
+- Nachrichten, Emojis und Steuerbefehle sind pro Gast begrenzt, doppelte Namen bekommen eine Nummer
+- Ohne Passwort muss man dem Vermittlungsserver vertrauen
+- Sehr kurze Passwörter könnte jemand erraten, der sich als Raum ausgibt. Besser sind mindestens zwölf Zeichen
+
 ## Technik
 
 HTML, CSS und JavaScript ohne Framework. Der Gastgeber verteilt Steuerung und Chat, Filme gehen direkt vom Sender an jeden Gast, die Stimme jeder an jeden.
 
-Verwendet werden [PeerJS](https://github.com/peers/peerjs) (MIT) und [Mediabunny](https://github.com/Vanilagy/mediabunny) mit den Erweiterungen für AC3 und DTS (MPL 2.0, enthalten Teile von FFmpeg).
+Verwendet werden [PeerJS](https://github.com/peers/peerjs) (MIT) und [Mediabunny](https://github.com/Vanilagy/mediabunny) mit den Erweiterungen für AC3 und DTS (MPL 2.0, enthalten Teile von FFmpeg) und [hevc.js](https://github.com/lid-labs/hevc.js) (MIT).
 
 ---
 

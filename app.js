@@ -4,11 +4,10 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.3.0';
-const PROTO = 3; // Sprache zwischen den Geräten: muss bei allen gleich sein
+const VERSION = '1.6.0';
+const PROTO = 6; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const EMOJIS = ['😂', '😍', '😱', '😭', '👏', '🍿', '❤️'];
 const QUAL = {
   low: { h: 480, rate: 1200000 },
   mid: { h: 720, rate: 3500000 },
@@ -123,7 +122,9 @@ fillServerForm();
 /* ---------- Start ---------- */
 $('name').value = store.get('name') || '';
 const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-const cleanN = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+// Steuerzeichen, Schreibrichtungs-Tricks und gestapelte Akzente entfernen
+const tidy = s => String(s || '').replace(/[\p{Cc}\p{Cs}\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/gu, ' ').replace(/(\p{M}{2})\p{M}+/gu, '$1');
+const cleanN = s => tidy(s).replace(/\s+/g, ' ').trim().slice(0, 20);
 const startMsg = t => { $('startMsg').textContent = t || ''; };
 const ZAHL = { 2: 'zwei', 3: 'drei', 4: 'vier' };
 
@@ -184,7 +185,7 @@ async function begin(o) {
   if (S.peer) { S.peer.destroy(); S.peer = null; }
   S.name = name; store.set('name', name);
   S.host = o.host; S.code = o.code; S.pw = o.pw || ''; S.cap = clamp(+o.cap || 2, 2, 4); S.leaving = false;
-  S.gate = o.gate !== false; S.waiting = null;
+  S.gate = o.gate !== false; S.locked = !!o.locked; S.only = !!o.only; S.waiting = null;
   approved.clear(); for (const x of o.approved || []) approved.add(x);
   lockStart(true); startMsg('Verbinde …');
   S.key = S.pw ? await deriveKey(S.pw, S.code) : null;
@@ -228,7 +229,7 @@ function linkHash() {
   const srv = activeServer();
   return '#' + S.code + (S.pw ? '-pw' : '') + (srv ? '&s=' + b64.enc(JSON.stringify(srv)) : '');
 }
-function saveHost() { if (S.host) store.set('host', JSON.stringify({ code: S.code, cap: S.cap, pw: S.pw, gate: S.gate, approved: [...approved].slice(-20) }), sessionStorage); }
+function saveHost() { if (S.host) store.set('host', JSON.stringify({ code: S.code, cap: S.cap, pw: S.pw, gate: S.gate, locked: S.locked, only: S.only, approved: [...approved].slice(-20) }), sessionStorage); }
 function enterRoom() {
   if (inRoom()) return;
   document.body.dataset.view = 'room';
@@ -324,23 +325,25 @@ function incoming(c) {
     }
     const me = String(d.me).slice(0, 20);
     if (banned.has(me)) return deny('kick');
+    if (S.locked && !approved.has(me)) return deny('locked');
     if (S.gate && !approved.has(me)) {
-      if (S.members.size >= S.cap - 1 && ![...S.members.values()].some(x => now() - x.lastSeen > 7000)) return deny('full');
+      if (S.members.size >= S.cap - 1) return deny('full');
       c.knocking = true;
       c.send({ k: 'wait', name: S.name });
       const v = await knock(c, d, me, !!S.pw);
       if (v === null) return c.close();
       if (!v) return deny('no');
-      approved.add(me); saveHost();
     }
+    if (S.locked && !approved.has(me)) return deny('locked');
     const all = [...S.members.values()];
-    const old = all.find(x => x.me === me) || (all.length >= S.cap - 1 && all.find(x => now() - x.lastSeen > 7000));
-    if (old) { if (old.me === me) try { old.conn.send({ k: 'replaced' }); } catch {} removeMember(old, 'swap'); }
+    const old = all.find(x => x.me === me); // dieselbe Person kommt zurück, sonst wird niemand verdrängt
+    if (old) { try { old.conn.send({ k: 'replaced' }); } catch {} removeMember(old, 'swap'); }
     if (S.members.size >= S.cap - 1) return deny('full');
     if (!c.open) return;
-    const m = c.member = newMember({ id: c.peer, name: cleanN(d.name) });
+    approved.add(me); saveHost();
+    const m = c.member = newMember({ id: c.peer, name: freeName(cleanN(d.name)) });
     Object.assign(m, { conn: c, me, lastSeen: now(), rtt: 80 });
-    c.send({ k: 'welcome', mac, cap: S.cap, src: S.src, leader: S.lead ? S.id : S.members.has(S.leader) ? S.leader : null, list: rosterList() });
+    c.send({ k: 'welcome', mac, cap: S.cap, src: S.src, leader: S.lead ? S.id : S.members.has(S.leader) ? S.leader : null, list: rosterList(), only: !!S.only });
     S.members.set(m.id, m);
     pushRoster();
     joined(m);
@@ -350,7 +353,7 @@ const newMember = o => ({ ready: false, mic: false, film: null, voice: null, aud
 function rosterList() {
   return [{ id: S.id, name: S.name, ready: S.ready, mic: !!S.mic }, ...[...S.members.values()].map(m => ({ id: m.id, name: m.name, ready: m.ready, mic: m.mic }))];
 }
-function pushRoster(left, how) { send({ k: 'roster', list: rosterList(), left, how }); paintSeats(); checkReady(); }
+function pushRoster(left, how) { send({ k: 'roster', list: rosterList(), left, how, only: !!S.only }); paintSeats(); checkReady(); }
 function removeMember(m, how) {
   if (S.members.get(m.id) !== m) return;
   S.members.delete(m.id);
@@ -359,8 +362,31 @@ function removeMember(m, how) {
   gone(m, how);
 }
 const RELAY = ['chat', 'emoji', 'src', 'cmd', 'sync', 'beat', 'pos', 'note'];
+/* Niemand kann sich als jemand anderes ausgeben: gleiche Namen bekommen eine Nummer */
+function freeName(n, self) {
+  const used = [S.name, ...[...S.members.values()].filter(m => m !== self).map(m => m.name)].map(x => x.toLowerCase());
+  if (!n || !used.includes(n.toLowerCase())) return n;
+  for (let i = 2; ; i++) { const x = n.slice(0, 17) + ' ' + i; if (!used.includes(x.toLowerCase())) return x; }
+}
+/* So oft darf ein Gast etwas tun: [Anzahl, Sekunden]. Was darüber liegt, verpufft. */
+const RATE = { chat: [6, 5], emoji: [14, 2], src: [3, 10], cmd: [10, 4], sync: [10, 4], ready: [6, 5], mic: [6, 5], vol: [30, 3] };
+function tooMuch(g, k) {
+  const r = RATE[k]; if (!r) return false;
+  const l = (g.rate = g.rate || {})[k] = (g.rate[k] || []).filter(t => now() - t < r[1] * 1000);
+  if (l.length >= r[0]) return true;
+  l.push(now()); return false;
+}
+const mayControl = () => S.host || !S.only || S.lead;
+function setOnly(on) { S.only = on; saveHost(); if (on && S.src && !S.lead && S.src.kind !== 'file') takeLead(); pushRoster(); paintOnly(); say(on ? 'Nur du steuerst jetzt den Film' : 'Alle dürfen den Film steuern'); }
+function paintOnly() { document.body.classList.toggle('watch', !mayControl()); $('chooseT').textContent = mayControl() ? 'Was schaut ihr?' : 'Der Admin wählt den Film aus'; }
+
 function fromGuest(g, m) {
   g.lastSeen = now();
+  // Flutschutz: niemand braucht mehr als ein paar Nachrichten pro Sekunde
+  if (now() - (g.floodAt || -1e9) > 2000) { g.floodAt = now(); g.flood = 0; }
+  if (++g.flood > 250) { banned.add(g.me); approved.delete(g.me); return removeMember(g, 'kick'); }
+  if (m.k !== 'sig' && JSON.stringify(m).length > 8000) return;
+  if (tooMuch(g, m.k)) return;
   switch (m.k) {
     case 'ping': g.conn.send({ k: 'pong', s: m.s }); return;
     case 'pong': g.rtt = g.rtt * .7 + clamp(now() - m.s, 0, 2000) * .3; return;
@@ -368,25 +394,35 @@ function fromGuest(g, m) {
     case 'ready': g.ready = !!m.on; return pushRoster();
     case 'mic': micHint(g, !!m.on); g.mic = !!m.on; return pushRoster();
     case 'name': { // höchstens alle 30 s, eine Sekunde Spielraum fürs Netz
-      const n = cleanN(m.name);
+      const n = freeName(cleanN(m.name), g);
       if (!n || n === g.name || now() - (g.nameAt || -1e9) < 29000) return;
       g.nameAt = now(); say(g.name + ' heißt jetzt ' + n); g.name = n; return pushRoster();
     }
+    case 'vol':
     case 'sig': {
-      if (m.to === S.id) return onSig({ ...m, from: g.id });
+      if (m.to === S.id) return m.k === 'vol' ? onVol({ ...m, from: g.id }) : onSig({ ...m, from: g.id });
       const o = S.members.get(m.to);
       if (o && o.conn.open) o.conn.send({ ...m, from: g.id });
       return;
     }
   }
   if (!RELAY.includes(m.k)) return;
+  if (S.only && ['cmd', 'sync', 'src'].includes(m.k)) {
+    if (g.id !== S.leader) return;
+    if (m.k === 'src' && m.src && m.src.kind !== 'none' && !(S.src && m.src.n === S.src.n)) return;
+  }
+  if (['beat', 'note'].includes(m.k) && g.id !== S.leader) return;
   const x = { ...m, from: g.id, lag: g.rtt / 2 };
   for (const o of S.members.values()) if (o !== g && o.conn.open) o.conn.send(x);
   onMsg(x);
 }
+const hostId = () => S.host ? S.id : S.conn ? S.conn.peer : '';
 function kick(m) {
+  if (!S.host || !m.conn) return; // nur der Admin
   if (!confirm(m.name + ' aus dem Raum entfernen?')) return;
   banned.add(m.me); approved.delete(m.me); saveHost();
+  if (!S.gate) { S.gate = true; say('Neue Gäste müssen jetzt erst anklopfen.'); } // sonst käme er mit dem Link sofort zurück
+  saveHost();
   m.conn.send({ k: 'kick' });
   removeMember(m, 'kick');
 }
@@ -424,7 +460,7 @@ function dial() {
       S.waiting = null;
       c.close();
       if (d.why === 'pw') return askPassword('Das Passwort stimmt nicht.');
-      stopDial({ full: 'In diesem Raum sind schon alle Plätze besetzt.', kick: 'Du wurdest aus diesem Raum entfernt.', old: 'Ihr habt verschiedene Versionen von DateFlix. Lade die App neu.', name: 'Ohne Namen kommst du nicht in den Raum.', no: 'Der Gastgeber hat dich nicht hereingelassen.', busy: 'Der Raum ist nach zu vielen falschen Passwörtern kurz gesperrt. Versuch es in einer Minute noch einmal.' }[d.why] || 'Der Raum hat abgelehnt.');
+      stopDial({ full: 'In diesem Raum sind schon alle Plätze besetzt.', kick: 'Du wurdest aus diesem Raum entfernt.', old: 'Ihr habt verschiedene Versionen von DateFlix. Lade die App neu.', name: 'Ohne Namen kommst du nicht in den Raum.', locked: 'Der Raum ist abgeschlossen. Der Gastgeber muss ihn erst wieder öffnen.', no: 'Der Gastgeber hat dich nicht hereingelassen.', busy: 'Der Raum ist nach zu vielen falschen Passwörtern kurz gesperrt. Versuch es in einer Minute noch einmal.' }[d.why] || 'Der Raum hat abgelehnt.');
     }
     if (d.k === 'welcome') {
       if (S.pw) { const { mine, theirs } = fps(c); if (d.mac !== await proof('raum', hostN, myN, mine, theirs)) { c.close(); return stopDial('Der Raum kennt das Passwort nicht. Die Verbindung könnte manipuliert sein.'); } }
@@ -442,6 +478,7 @@ function welcome(c, d) {
   S.waiting = null; lockStart(true);
   S.conn = c; S.lastSeen = now(); S.cap = clamp(+d.cap || 2, 2, 4);
   enterRoom(); stageMsg('');
+  S.only = !!d.only;
   applyRoster(d.list, true);
   say(S.members.size > 1 ? 'Im Raum: ' + [...S.members.values()].map(m => m.name).join(', ') : nameOf(c.peer) + ' ist da');
   if (S.ready) send({ k: 'ready', on: true });
@@ -475,7 +512,8 @@ function fromHost(m) {
   switch (m.k) {
     case 'ping': S.conn.send({ k: 'pong', s: m.s }); return;
     case 'pong': S.rtt = S.rtt * .7 + clamp(now() - m.s, 0, 2000) * .3; return;
-    case 'roster': return applyRoster(m.list, false, m.left, m.how);
+    case 'roster': if (S.only !== !!m.only) { S.only = !!m.only; say(S.only ? 'Nur der Admin steuert jetzt den Film' : 'Alle dürfen den Film steuern'); } return applyRoster(m.list, false, m.left, m.how);
+    case 'vol': return onVol({ ...m, from: m.from || S.conn.peer });
     case 'sig': return onSig({ ...m, from: m.from || S.conn.peer });
     case 'kick': return toStart('Du wurdest aus dem Raum entfernt.', location.pathname);
     case 'replaced': return toStart('Du bist in einem anderen Fenster in diesem Raum.');
@@ -516,7 +554,7 @@ function joined(m) {
   syncMedia();
   showChooser(!S.src || !$('panel').hidden);
 }
-function micHint(m, on) { if (on && !m.mic && !S.mic) say(m.name + ' spricht mit. Schalte dein Mikrofon ein, um zu antworten.'); }
+function micHint(m, on) { if (on && !m.mic && !S.mic && now() - (m.hintAt || -1e9) > 60000 && (m.hintAt = now())) say(m.name + ' spricht mit. Schalte dein Mikrofon ein, um zu antworten.'); }
 function gone(m, how) {
   cleanup(m);
   if (how !== 'swap') say(m.name + { bye: ' ist gegangen', kick: ' wurde entfernt' }[how] || m.name + ' hat die Verbindung verloren');
@@ -537,19 +575,20 @@ function takeLead() { S.lead = true; S.leader = S.id; send({ k: 'src', src: S.sr
 
 function paintSeats() {
   const row = $('seats'); row.replaceChildren();
-  const icon = on => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', on ? '#i-mic' : '#i-micoff'); s.append(u); return s; };
+  const icon = on => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', on === 'off' ? '#i-spkoff' : on ? '#i-mic' : '#i-micoff'); s.append(u); return s; };
   const chair = (o, m) => {
-    const e = document.createElement(m && S.host ? 'button' : 'span'), n = document.createElement('span');
-    e.className = 'chair on' + (o.mic ? ' mic' : ''); e.dataset.id = m ? m.id : 'me';
+    const e = document.createElement(m ? 'button' : 'span'), n = document.createElement('span');
+    e.className = 'chair on' + (o.mic ? ' mic' : '') + (m && m.muted ? ' muted' : ''); e.dataset.id = m ? m.id : 'me';
     n.textContent = (o.ready ? '✓ ' : '') + o.name;
-    e.append(icon(o.mic), n);
-    e.setAttribute('aria-label', o.name + ', Mikrofon ' + (o.mic ? 'an' : 'aus') + (o.ready ? ', bereit' : ''));
-    if (m && S.host) { e.title = m.name + ' entfernen'; e.onclick = () => kick(m); }
+    e.append(icon(m && m.muted ? 'off' : o.mic), n);
+    e.setAttribute('aria-label', o.name + ', Mikrofon ' + (o.mic ? 'an' : 'aus') + (o.ready ? ', bereit' : '') + (m && m.muted ? ', von dir stummgeschaltet' : ''));
+    if ((m ? m.id : S.id) === hostId()) { const c = document.createElement('i'); c.className = 'crown'; c.textContent = '★'; c.title = 'Admin'; e.append(c); }
+    if (m) { e.title = 'Stummschalten und mehr'; e.onclick = () => openMenu(m, e); }
     row.append(e);
   };
   chair({ name: S.name, ready: S.ready, mic: !!S.mic });
   for (const m of S.members.values()) chair(m, m);
-  for (let i = S.members.size + 1; i < S.cap; i++) { const e = document.createElement('span'), w = !S.host && !S.conn; e.className = 'chair' + (w ? ' wait' : ''); e.textContent = w ? 'Suche …' : 'frei'; row.append(e); }
+  for (let i = S.members.size + 1; i < S.cap; i++) { const e = document.createElement('span'), w = !S.host && !S.conn; e.className = 'chair' + (w ? ' wait' : ''); e.textContent = w ? 'Suche …' : S.locked ? 'zu' : 'frei'; row.append(e); }
   document.body.dataset.cap = S.cap;
 }
 /* Bereit-Haken: nur eine Anzeige, Play geht immer */
@@ -580,8 +619,8 @@ setInterval(() => {
 
 function onMsg(m) {
   switch (m.k) {
-    case 'chat': chat(String(m.t).slice(0, 500), false, nameOf(m.from)); break;
-    case 'emoji': if (EMOJIS.includes(m.e)) floaty(m.e); break;
+    case 'chat': chat(tidy(m.t).slice(0, 500), false, nameOf(m.from)); break;
+    case 'emoji': if (EMOJIS.has(m.e)) floaty(m.e); break;
     case 'src': followSrc(m.src, m.from); break;
     case 'cmd': if (S.lead && S.src && S.src.kind === 'file') act(!!m.playing, +m.t || 0); break;
     case 'sync': onSync(m); break;
@@ -600,14 +639,16 @@ function onMsg(m) {
 
 /* ---------- Filmquelle wählen ---------- */
 function showChooser(on) {
+  paintOnly();
   $('panel').hidden = !on;
   stage.classList.toggle('pick', on);
   $('invite').hidden = S.members.size >= S.cap - 1 || !S.host && !S.conn;
   $('btnReady').hidden = on || !S.src;
   $('choose').hidden = false;
-  $('bar').hidden = on || !S.src || S.src.kind === 'stream' && !ext.player;
-  $('btnChange').hidden = !S.src;
-  $('btnChange').textContent = on ? 'Zurück zum Film' : 'Anderen Film wählen';
+  $('bar').hidden = on || !S.src || S.src.kind === 'stream' && !ext.player && S.lead;
+  stage.classList.toggle('clock', !!S.src && clockView());
+  $('btnChange').hidden = on || !S.src;
+  $('btnFilm').hidden = !on || !S.src;
   if (on) stage.classList.remove('idle');
 }
 const chooseMsg = (t, calm) => { $('chooseMsg').textContent = t || ''; $('chooseMsg').classList.toggle('calm', !!calm); };
@@ -617,11 +658,13 @@ document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => {
   if (b.dataset.src === 'file') $('fileIn').click();
   if (b.dataset.src === 'yt') $('ytUrl').focus();
   if (b.dataset.src === 'stream') {
-    if (isIOS) return chooseMsg('Netflix und Co. gehen nur am PC oder Mac. Auf dem iPhone könnt ihr eine Datei oder YouTube schauen.');
+    if (isIOS) return leadSrc({ kind: 'uhr' });
     leadSrc({ kind: 'stream' });
   }
+  if (b.dataset.src === 'uhr') leadSrc({ kind: 'uhr' });
 });
-$('btnChange').onclick = () => { if (!$('panel').hidden && S.src) return showChooser(false); showChooser(true); stage.scrollIntoView({ block: 'nearest' }); };
+$('btnFilm').onclick = () => showChooser(false);
+$('btnChange').onclick = () => { showChooser(true); stage.scrollIntoView({ block: 'nearest' }); };
 
 function ytId(u) {
   const m = String(u).trim().match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/) || String(u).trim().match(/^([\w-]{11})$/);
@@ -652,6 +695,7 @@ function resetPlayers() {
   for (const m of S.members.values()) closeLink(m, 'film');
   S.filmIn = null;
   capture.stop();
+  if (film._strom) { film._strom.stop(); film._strom = null; }
   film.pause(); film.srcObject = null; film.removeAttribute('src'); film.load();
   if (film._url) { URL.revokeObjectURL(film._url); film._url = null; }
   if (yt.player) { yt.player.destroy(); yt.player = null; }
@@ -670,7 +714,7 @@ function leadSrc(src, file) {
   send({ k: 'src', src });
   if (src.kind === 'file') openFile(file);
   if (src.kind === 'yt') yt.open(src.id);
-  if (src.kind === 'stream') openStream();
+  if (src.kind === 'stream' || src.kind === 'uhr') openStream();
   
   setReady(false);
   showChooser(false);
@@ -687,7 +731,7 @@ function noSrc(quiet) {
 }
 function followSrc(src, from) {
   if (!src || typeof src !== 'object') return;
-  if (!['file', 'yt', 'stream'].includes(src.kind)) { if (S.src && (from === S.leader || !S.members.has(S.leader)) && !S.lead) noSrc(true); return; }
+  if (!['file', 'yt', 'stream', 'uhr'].includes(src.kind)) { if (S.src && (from === S.leader || !S.members.has(S.leader)) && !S.lead) noSrc(true); return; }
   const again = !S.lead && S.src && S.src.n === src.n;
   if (again && src.kind !== 'file') { S.src = src; S.leader = from; if (src.kind === 'stream') openStream(); return; }
   resetPlayers();
@@ -697,7 +741,7 @@ function followSrc(src, from) {
   
   if (src.kind === 'file') stageMsg('Warte auf das Bild …', 0);
   if (src.kind === 'yt' && /^[\w-]{11}$/.test(src.id)) yt.open(src.id);
-  if (src.kind === 'stream') openStream();
+  if (src.kind === 'stream' || src.kind === 'uhr') openStream();
   if (!again) setReady(false);
   showChooser(false);
   if (src.title && !again) say(nameOf(from) + ' zeigt: ' + String(src.title).slice(0, 120));
@@ -706,7 +750,7 @@ function followSrc(src, from) {
 /* ---------- Gemeinsame Steuerung ---------- */
 function adapter() {
   if (!S.src) return null;
-  return S.src.kind === 'yt' ? yt : S.src.kind === 'stream' ? ext : null;
+  return S.src.kind === 'yt' ? yt : S.src.kind === 'stream' ? ext : S.src.kind === 'uhr' ? uhr : null;
 }
 const expected = () => S.want.playing ? S.want.t + (now() - S.want.at) / 1000 : S.want.t;
 const viewTime = () => S.view.playing ? Math.min(S.view.t + (now() - S.view.at) / 1000, S.view.dur || 1e9) : S.view.t;
@@ -730,6 +774,7 @@ function nowPlaying() {
 /* Eigene Aktion: abspielen/anhalten ab Stelle t */
 function act(playing, t, auto) {
   if (!S.src) return;
+  if (!auto && !mayControl()) return stageMsg('Nur der Admin steuert den Film.');
   if (!auto && S.hold) { S.hold = null; send({ k: 'note', t: '' }); }
   if (playing && S.lead && /^(Angehalten|Warte)/.test(stageMsg.text)) { stageMsg(''); send({ k: 'note', t: '' }); }
   if (!playing) brake(null);
@@ -743,14 +788,18 @@ function act(playing, t, auto) {
     beat(playing, t);
     return paint();
   }
+  // Ohne Fernsteuerung drückt jeder selbst auf Play: Die Uhr läuft erst nach einem Countdown los
+  const go = S.src.kind === 'uhr' && playing ? t : undefined;
+  if (go !== undefined) t -= COUNT;
   S.want = { playing, t, at: now() };
-  adapter().apply(playing, t);
-  send({ k: 'sync', playing, t });
+  adapter().apply(playing, t, go);
+  send({ k: 'sync', playing, t, go });
   paint();
 }
 /* Der Player selbst hat etwas getan, z. B. Klick direkt ins Netflix-Fenster */
 function playerEvent(playing, t) {
   if (!S.src || S.src.kind === 'file') return;
+  if (!mayControl()) { if (S.known && (playing !== S.want.playing || Math.abs(t - expected()) > 2.5) && now() - (S.applied || -1e9) > 1200) applyWant(); return; }
   const samePos = Math.abs(t - expected()) < 2.5;
   if (playing === S.want.playing && samePos) return;
   // Direkt nach einem Befehl springt der Player noch
@@ -771,6 +820,7 @@ function onSync(m) {
   if (!m.playing) brake(null);
   else if (S.lead && /^(Angehalten|Warte)/.test(stageMsg.text)) { stageMsg(''); send({ k: 'note', t: '' }); }
   S.want = { playing: !!m.playing, t: (+m.t || 0) + (m.playing ? (+m.lag || 0) / 1000 : 0), at: now() };
+  if (S.src.kind === 'uhr') { S.applied = now(); uhr.apply(S.want.playing, S.want.t, typeof m.go === 'number' ? m.go : undefined); return paint(); }
   applyWant();
 }
 /* Taktgeber: wer den Film vorgibt, meldet alle 2 s den Stand */
@@ -797,7 +847,7 @@ function onBeat(m) {
   if (S.src.kind === 'stream' && m.url !== S.src.url) { S.src.url = safeUrl(m.url); openStream(); }
   if (now() - S.localAct < 1500) return;
   const a = adapter(), change = S.want.playing !== !!m.playing;
-  S.want = { playing: !!m.playing, t, at: now() };
+  S.want = { playing: !!m.playing, t, at: now() }; S.beatDur = +m.dur || 0;
   if (!a.ready) return;
   const off = a.time() - t;
   brake(m.playing && typeof m.floor === 'number' ? m.floor + (+m.lag || 0) / 1000 : null);
@@ -819,7 +869,7 @@ setInterval(() => { if (S.src && S.src.kind === 'file' && !S.lead) frozen(); }, 
 function sendPos() {
   if (S.src.kind === 'file') return send({ k: 'pos', t: 0, playing: S.view.playing, buf: frozen() });
   const a = adapter();
-  if (a.ready) send({ k: 'pos', t: a.time(), playing: a.playing(), buf: a.buffering(), fresh: !a.started || now() - (S.applied || -1e9) < 4000 });
+  if (a.ready && S.src.kind !== 'uhr') send({ k: 'pos', t: a.time(), playing: a.playing(), buf: a.buffering(), fresh: !a.started || now() - (S.applied || -1e9) < 4000 });
 }
 const posNow = g => g.pos.t + (g.pos.moving ? (now() - g.pos.at) / 1000 : 0);
 const reporting = () => [...S.members.values()].filter(g => g.pos && now() - g.pos.at < 6000 && !g.pos.fresh);
@@ -860,6 +910,8 @@ setInterval(() => {
 
 /* ---------- Datei: abspielen und übertragen ---------- */
 function openFile(file) {
+  film.muted = false; setVolume();
+  if (file instanceof Strom) { film._strom = file; file.attach().catch(e => file.fail(e)); return; }
   film._url = URL.createObjectURL(file);
   film.src = film._url;
   film.muted = false;
@@ -872,7 +924,7 @@ film.addEventListener('loadeddata', () => {
   syncMedia();
   paint();
 });
-film.addEventListener('error', () => { if (S.lead && S.src && S.src.kind === 'file' && film.getAttribute('src')) badFile(); });
+film.addEventListener('error', () => { if (S.lead && S.src && S.src.kind === 'file' && film.getAttribute('src')) { if (film._strom) film._strom.fail(film.error); else badFile(); } });
 function badFile() {
   noSrc();
   chooseMsg('Dieses Videoformat kann der Browser nicht abspielen. Wandle den Film mit HandBrake in MP4 um (H.264 mit AAC-Ton).');
@@ -890,6 +942,15 @@ film.addEventListener('playing', () => {
     if (!film.paused && film.currentTime > 2 && film.webkitAudioDecodedByteCount === 0) stageMsg('Kein Ton erkannt. Falls der Film Ton hat, ist er wohl AC3 oder DTS: lade ihn als MKV oder wandle ihn mit HandBrake um.', 12000);
   }, 4000);
 });
+
+/* Rahmen passt sich dem Film an, damit keine schwarzen Balken entstehen */
+function setShape() {
+  const own = S.src && S.src.kind === 'file' && film.videoWidth;
+  stage.style.setProperty('--ar', own ? clamp(film.videoWidth / film.videoHeight, .5, 3).toFixed(4) : '1.7778');
+}
+for (const ev of ['loadedmetadata', 'resize', 'emptied']) film.addEventListener(ev, setShape);
+let filled = false;
+$('btnFill').onclick = () => { filled = !filled; stage.classList.toggle('fill', filled); $('btnFill').setAttribute('aria-pressed', filled); };
 
 const capture = {
   stream: null, ctx: null, node: null, gain: null, out: null, canvas: null, raf: 0,
@@ -1036,8 +1097,8 @@ const yt = {
 const ext = {
   installed: false, started: true, slow: .9, player: null, at: 0, url: '', title: '', ready: false,
   post(m) { window.postMessage({ zw: 'page', ...m }, location.origin); },
-  time() { const p = this.player; return p ? p.playing ? p.t + (p.buf ? 0 : (now() - this.at) / 1000 * p.rate) : p.t : 0; },
-  duration() { return this.player ? this.player.dur : 0; },
+  time() { const p = this.player; return !p && !S.lead ? expected() : p ? p.playing ? p.t + (p.buf ? 0 : (now() - this.at) / 1000 * p.rate) : p.t : 0; },
+  duration() { return this.player ? this.player.dur : S.lead ? 0 : S.beatDur || 0; },
   playing() { return !!this.player && this.player.playing; },
   buffering() { return !!this.player && this.player.buf; },
   rate(r) { this.post({ type: 'rate', r }); },
@@ -1047,7 +1108,7 @@ const ext = {
 window.addEventListener('message', e => {
   if (e.source !== window || !e.data || e.data.zw !== 'ext') return;
   const m = e.data;
-  if (m.type === 'hello') { const first = !ext.installed; ext.installed = true; if (first && S.src && S.src.kind === 'stream') openStream(); }
+  if (m.type === 'hello') { ext.post({ type: 'emojis', list: quick }); const first = !ext.installed; ext.installed = true; if (first && S.src && S.src.kind === 'stream') openStream(); }
   if (m.type === 'chat') sendChat(m.t);
   if (m.type === 'emoji') react(m.e);
   if (m.type === 'gone') { ext.player = null; ext.ready = false; if (S.src && S.src.kind === 'stream') openStream(); }
@@ -1067,11 +1128,45 @@ ext.post({ type: 'hello' });
 function safeUrl(u) {
   try { const x = new URL(u); return x.protocol === 'https:' && SERVICES.test(x.hostname) ? x.origin + x.pathname : ''; } catch { return ''; }
 }
+/* ---------- Gemeinsame Uhr ----------
+   Für alles, was sich nicht fernsteuern lässt: Netflix-App auf Handy oder Fernseher, Blu-ray, Kino.
+   Die Uhr zeigt allen dieselbe Stelle, ein Countdown sorgt für den gemeinsamen Start. */
+const COUNT = 4;
+const uhr = {
+  ready: true, started: true, slow: 1, p: false, t: 0, at: 0, go: null,
+  raw() { return this.p ? this.t + (now() - this.at) / 1000 : this.t; },
+  time() { return this.raw(); }, duration() { return 0; }, playing() { return this.p; }, buffering() { return false; }, rate() {}, volume() {},
+  apply(playing, t, go) { this.p = playing; this.t = t; this.at = now(); this.go = go === undefined ? null : go; tick(); }
+};
+const clockView = () => S.src.kind === 'uhr' || S.src.kind === 'stream' && !S.lead && !ext.player && (isIOS || !ext.installed);
+let counted = '';
+function tick() {
+  if (!S.src || !clockView() || !$('clockT')) return;
+  const own = S.src.kind === 'uhr', t = own ? uhr.raw() : expected(), run = nowPlaying(), left = own && run && uhr.go != null ? uhr.go - t : 0;
+  if (left > 0) {
+    const n = Math.ceil(left);
+    $('clockT').textContent = n > 3 ? 'Gleich' : n; $('clockS').textContent = 'Play bei ' + fmt(uhr.go);
+    if (counted !== n && n <= 3) { counted = n; if (navigator.vibrate) navigator.vibrate(60); }
+  } else if (own && run && uhr.go != null && left > -1.2) { $('clockT').textContent = 'Play!'; $('clockS').textContent = 'Jetzt alle auf Play drücken'; counted = ''; }
+  else { $('clockT').textContent = fmt(t); $('clockS').textContent = run ? (own ? 'So weit sollte euer Film sein' : nameOf(S.leader) + ' ist gerade hier') : own && !t ? 'Öffnet den Film und haltet ihn am Anfang an. Dann hier Play drücken.' : 'Pause: haltet den Film hier an'; }
+  $('streamBox').classList.toggle('count', left > -1.2 && own && run && uhr.go != null);
+}
+setInterval(tick, 100);
+
 function openStream() {
   const b = $('streamBox');
   b.hidden = false; b.replaceChildren();
   const add = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; b.append(e); return e; };
-  if (isIOS) { add('p', 'Netflix und Co. lassen sich auf dem iPhone nicht mitsteuern. Nimm dafür einen PC oder Mac, oder schaut eine Datei oder YouTube.'); return; }
+  if (clockView()) {
+    add('strong').id = 'clockT'; add('p').id = 'clockS';
+    if (S.src.kind === 'uhr') {
+      const f = add('form', '', 'jump'), i = document.createElement('input'), x = document.createElement('button');
+      i.placeholder = 'Stelle, z. B. 34:10'; i.setAttribute('aria-label', 'Zu einer Stelle springen'); i.inputMode = 'numeric'; x.textContent = 'Springen';
+      f.append(i, x);
+      f.onsubmit = e => { e.preventDefault(); const p = i.value.trim().split(/[:.,]/).map(Number); if (!i.value.trim() || p.some(n => !(n >= 0)) || p.length > 3) return stageMsg('Schreib die Stelle so: 34:10 oder 1:12:30'); i.value = ''; i.blur(); act(nowPlaying(), p.reduce((a, n) => a * 60 + n, 0)); };
+    } else add('p', isIOS ? 'Öffne denselben Titel auf dem Fernseher oder einem anderen Gerät und stell ihn auf diese Zeit.' : 'Mit der Erweiterung läuft dein Film von selbst mit. Du findest sie, wenn du „Netflix und Co.“ selbst auswählst.', 'dimw');
+    return tick();
+  }
   if (!ext.installed) {
     add('h2', 'Einmal die Erweiterung einrichten');
     const ol = add('ol');
@@ -1104,10 +1199,28 @@ function paint() {
   $('btnPlay').querySelector('use').setAttribute('href', p ? '#i-pause' : '#i-play');
   $('btnReady').hidden = p || !$('panel').hidden;
   $('btnPlay').setAttribute('aria-label', p ? 'Anhalten' : 'Abspielen');
-  if (!dragging) { $('seek').value = d ? t / d * 1000 : 0; fill($('seek')); $('time').textContent = fmt(t) + ' / ' + fmt(d); }
+  if (!dragging) { $('seek').value = d ? t / d * 1000 : 0; fill($('seek')); $('time').textContent = d ? fmt(t) + ' / ' + fmt(d) : fmt(t); }
+  $('seek').hidden = !d;
   if (p && S.src.kind === 'file' && !S.lead && stageMsg.text && stageMsg.text.startsWith('Verbunden.')) stageMsg('');
 }
 setInterval(paint, 500);
+/* Kopfhörer-Tasten, Tastatur und Sperrbildschirm steuern den gemeinsamen Film */
+if ('mediaSession' in navigator) {
+  const on = (k, f) => { try { navigator.mediaSession.setActionHandler(k, d => { if (S.src) f(d || {}); }); } catch {} };
+  on('play', () => act(true, curTime())); on('pause', () => act(false, curTime()));
+  on('seekbackward', d => act(nowPlaying(), curTime() - (d.seekOffset || 10))); on('seekforward', d => act(nowPlaying(), curTime() + (d.seekOffset || 10)));
+  on('previoustrack', () => act(nowPlaying(), curTime() - 10)); on('nexttrack', () => act(nowPlaying(), curTime() + 10));
+  on('seekto', d => act(nowPlaying(), d.seekTime));
+  let shown = '';
+  setInterval(() => {
+    const t = S.src ? S.src.title || 'Gemeinsamer Film' : '';
+    try {
+      if (t !== shown) { shown = t; navigator.mediaSession.metadata = t ? new MediaMetadata({ title: String(t).slice(0, 120), artist: 'DateFlix', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] }) : null; }
+      navigator.mediaSession.playbackState = !S.src ? 'none' : nowPlaying() ? 'playing' : 'paused';
+      const d = duration(); if (S.src && isFinite(d) && d > 0) navigator.mediaSession.setPositionState({ duration: d, position: clamp(curTime(), 0, d), playbackRate: 1 });
+    } catch {}
+  }, 1000);
+}
 $('btnPlay').onclick = () => act(!nowPlaying(), curTime());
 $('btnBack').onclick = () => act(nowPlaying(), curTime() - 10);
 $('btnFwd').onclick = () => act(nowPlaying(), curTime() + 10);
@@ -1120,7 +1233,6 @@ function setVolume() {
   yt.volume(v);
 }
 $('vol').oninput = setVolume;
-$('voiceVol').oninput = () => { for (const m of S.members.values()) if (m.audio) m.audio.volume = $('voiceVol').value / 100; };
 
 function cinema(on) {
   document.body.classList.toggle('cinema', on);
@@ -1137,7 +1249,7 @@ function poke() {
   stage.classList.remove('idle'); document.body.classList.remove('idle');
   clearTimeout(idleT);
   idleT = setTimeout(() => {
-    if (S.src && S.src.kind !== 'stream' && nowPlaying() && $('panel').hidden && !dragging) { stage.classList.add('idle'); document.body.classList.add('idle'); }
+    if (S.src && !['stream', 'uhr'].includes(S.src.kind) && nowPlaying() && $('panel').hidden && !dragging) { stage.classList.add('idle'); document.body.classList.add('idle'); }
   }, 3200);
 }
 ['pointermove', 'pointerdown', 'keydown'].forEach(e => document.addEventListener(e, poke, { passive: true }));
@@ -1160,6 +1272,10 @@ function line(text, cls) {
   log.append(p);
   if (stick || cls === 'me') log.scrollTop = log.scrollHeight;
 }
+// Ändert sich die Größe, bleibt der Chat bei der neuesten Nachricht
+let atEnd = true, hh = 0;
+$('log').addEventListener('scroll', () => { const l = $('log'); if (l.clientHeight === hh) atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60; });
+if (window.ResizeObserver) { new ResizeObserver(() => { const l = $('log'); if (l.clientHeight !== hh) { hh = l.clientHeight; if (atEnd) l.scrollTop = l.scrollHeight; } }).observe($('log')); }
 function toast(text) {
   const d = document.createElement('div'); d.textContent = text;
   $('toasts').append(d);
@@ -1179,15 +1295,6 @@ function sendChat(t) {
   send({ k: 'chat', t }); chat(t, true);
 }
 $('chatForm').onsubmit = e => { e.preventDefault(); sendChat($('chatIn').value); $('chatIn').value = ''; };
-function floaty(e) {
-  const s = document.createElement('span');
-  s.textContent = e; s.style.left = 12 + Math.random() * 72 + '%';
-  $('floaties').append(s); setTimeout(() => s.remove(), 3000);
-  ext.post({ type: 'emoji', e });
-}
-function react(e) { if (EMOJIS.includes(e)) { send({ k: 'emoji', e }); floaty(e); } }
-for (const e of EMOJIS) { const b = document.createElement('button'); b.textContent = e; b.onclick = () => react(e); $('emojis').append(b); }
-
 let msgT;
 function stageMsg(t, ms = 5000) {
   stageMsg.text = t || ''; stageMsg.id = '';

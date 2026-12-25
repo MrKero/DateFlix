@@ -85,7 +85,7 @@ function onSig(x) {
     await L.pc.setRemoteDescription(x.sdp);
     for (const c of L.q.splice(0)) await L.pc.addIceCandidate(c).catch(() => {});
     if (x.sdp.type === 'offer') {
-      if (L.kind === 'voice') { L.tx = L.pc.getTransceivers()[0]; L.tx.direction = 'sendrecv'; await L.tx.sender.replaceTrack(micTrack()); }
+      if (L.kind === 'voice') { L.tx = L.pc.getTransceivers()[0]; L.tx.direction = 'sendrecv'; await L.tx.sender.replaceTrack(sendTrack(m)); }
       const a = await L.pc.createAnswer();
       if (L.kind === 'film') a.sdp = filmAnswer(a.sdp);
       await L.pc.setLocalDescription(a);
@@ -101,7 +101,7 @@ function syncMedia() {
     if (!m.voice && S.id < m.id) { // die Stimm-Leitung steht immer, auch solange alle stumm sind
       const L = newLink(m, 'voice', true);
       L.tx = L.pc.addTransceiver('audio', { direction: 'sendrecv' });
-      L.tx.sender.replaceTrack(micTrack()).then(() => offer(L));
+      L.tx.sender.replaceTrack(sendTrack(m)).then(() => offer(L));
     }
   }
 }
@@ -124,6 +124,7 @@ function filmTrack(L, e) {
   setVolume();
   start(film);
   if (!S.view.playing) stageMsg('Verbunden. Drückt Play, wenn alle bereit sind.', 0);
+  else if (/^(Warte auf das Bild|Verbunden)/.test(stageMsg.text)) stageMsg('');
 }
 
 /* ---------- Ton-Ausgabe ----------
@@ -134,12 +135,12 @@ function voiceTrack(m, track) {
   if (!m.audio) m.audio = pool.find(a => !a.user) || pool[0];
   m.audio.user = m.id;
   m.audio.srcObject = new MediaStream([track]);
-  m.audio.volume = $('voiceVol').value / 100;
+  hear(m);
   start(m.audio);
 }
 function cleanup(m) {
   closeLink(m, 'film'); closeLink(m, 'voice');
-  if (m.audio) { m.audio.srcObject = null; m.audio.user = ''; blocked.delete(m.audio); m.audio = null; }
+  if (m.audio) { m.audio.srcObject = null; m.audio.user = ''; m.audio.muted = false; blocked.delete(m.audio); m.audio = null; }
 }
 const blocked = new Set();
 function start(el) {
@@ -174,7 +175,10 @@ function micLevel() {
   return Math.min(1, Math.sqrt(s / meter.buf.length) * 6);
 }
 async function openMic() {
-  const id = store.get('mic'), base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const id = store.get('mic'), kh = store.get('kh') === 'an';
+  // Automatische Pegelregelung bleibt aus: Sie macht Stimmen hörbar lauter und leiser.
+  // Mit Kopfhörern ist auch die Echo-Unterdrückung unnötig. Ohne sie senkt das System den Filmton nicht ab.
+  const base = { echoCancellation: !kh, noiseSuppression: !kh, autoGainControl: false };
   try { return await navigator.mediaDevices.getUserMedia({ audio: id ? { ...base, deviceId: { exact: id } } : base }); }
   catch (e) { if (id && e.name !== 'NotAllowedError') { store.set('mic', null); return navigator.mediaDevices.getUserMedia({ audio: base }); } throw e; }
 }
@@ -188,6 +192,7 @@ async function setMic(on) {
   if (micBusy) return;
   micBusy = true;
   try {
+    dropGains();
     if (S.mic) { S.mic.getTracks().forEach(t => { t.onended = null; t.stop(); }); S.mic = null; }
     if (on) {
       S.mic = await openMic();
@@ -197,7 +202,7 @@ async function setMic(on) {
   } catch (e) { S.mic = null; say(micError(e)); stageMsg(micError(e)); }
   micBusy = false;
   meterOn(S.mic);
-  for (const m of S.members.values()) if (m.voice && m.voice.tx) m.voice.tx.sender.replaceTrack(micTrack()).catch(() => {});
+  for (const m of S.members.values()) if (m.voice && m.voice.tx) applyMic(m);
   resumeVoices();
   paintMic();
   if (S.host) pushRoster(); else { send({ k: 'mic', on: !!S.mic }); paintSeats(); }
@@ -210,6 +215,56 @@ function paintMic() {
 }
 $('btnMic').onclick = () => setMic(!S.mic);
 
+/* ---------- Lautstärken ----------
+   Jeder stellt für sich ein, wie laut er die anderen hört. Safari auf iPhone und iPad erlaubt das nicht,
+   und lauter als 100 % geht nirgends: Dann regelt das andere Gerät, was es an mich sendet. */
+const myGain = () => clamp(+(store.get('gain') || 100), 0, 200) / 100;
+const gainFor = m => clamp(myGain() * (m.want == null ? 1 : m.want), 0, 3);
+function dropGains() { for (const m of S.members.values()) if (m.g) { try { m.g.src.disconnect(); m.g.node.disconnect(); } catch {} m.g = null; } }
+function sendTrack(m) {
+  const raw = micTrack(), v = gainFor(m);
+  if (!raw) return null;
+  if (Math.abs(v - 1) < .02 && !m.g) return raw;
+  try {
+    if (!m.g) {
+      const c = meter.ctx = meter.ctx || new (window.AudioContext || window.webkitAudioContext)(); c.resume();
+      const src = c.createMediaStreamSource(S.mic), node = c.createGain(), lim = c.createDynamicsCompressor(), out = c.createMediaStreamDestination();
+      lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .002; lim.release.value = .1;
+      src.connect(node).connect(lim).connect(out); m.g = { src, node, out };
+    }
+    m.g.node.gain.setTargetAtTime(v, meter.ctx.currentTime, .03);
+    return m.g.out.stream.getAudioTracks()[0];
+  } catch { return raw; }
+}
+function applyMic(m) { if (m.voice && m.voice.tx) m.voice.tx.sender.replaceTrack(sendTrack(m)).catch(() => {}); }
+function onVol(x) { const m = S.members.get(x.from); if (m) { m.want = clamp(+x.v || 0, 0, 2); applyMic(m); } }
+function hear(m) { if (m.audio) m.audio.muted = !!m.muted; if (m.audio) m.audio.volume = isIOS ? 1 : Math.min(1, (m.vol == null ? 100 : m.vol) / 100); }
+function setVol(m, v) {
+  m.vol = v; hear(m);
+  const ask = isIOS ? v / 100 : Math.max(1, v / 100);
+  if (ask !== (m.asked || 1)) { m.asked = ask; clearTimeout(m.askT); m.askT = setTimeout(() => sendTo(m, { k: 'vol', v: m.asked }), 120); }
+}
+
+function setMuted(m, on) { m.muted = on; hear(m); paintSeats(); paintLinks(); }
+
+/* Antippen eines Namens: kleines Menü */
+function openMenu(m, at) {
+  const box = $('menu'); box.replaceChildren();
+  const item = (text, icon, f, cls) => {
+    const b = document.createElement('button'), t = document.createElement('span'), s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    u.setAttribute('href', icon); s.append(u); t.textContent = text; b.append(t, s); b.className = cls || '';
+    b.onclick = () => { closeMenu(); const x = S.members.get(m.id); if (x) f(x); }; box.append(b);
+  };
+  const h = document.createElement('p'); h.textContent = m.name; box.append(h);
+  item(m.muted ? 'Wieder anhören' : 'Für mich stummschalten', m.muted ? '#i-vol' : '#i-spkoff', x => setMuted(x, !x.muted));
+  item('Lautstärke', '#i-vol', openPeople);
+  if (S.host) item('Aus dem Raum entfernen', '#i-x', kick, 'red');
+  const r = at.getBoundingClientRect();
+  if (box.showPopover) box.showPopover(); else box.classList.add('open');
+  box.style.top = r.bottom + 8 + 'px'; box.style.left = clamp(r.left + r.width / 2 - box.offsetWidth / 2, 10, innerWidth - box.offsetWidth - 10) + 'px';
+}
+function closeMenu() { const b = $('menu'); if (b.hidePopover) { try { b.hidePopover(); } catch {} } b.classList.remove('open'); }
+
 /* Wer spricht gerade? */
 setInterval(() => {
   if (!inRoom()) return;
@@ -221,6 +276,6 @@ setInterval(() => {
     try { const r = m.voice && m.voice.pc.getReceivers()[0], s = r && r.getSynchronizationSources && r.getSynchronizationSources()[0]; v = m.mic && s && s.audioLevel || 0; } catch {}
     m.level = v;
     const e = document.querySelector('.chair[data-id="' + CSS.escape(m.id) + '"]');
-    if (e) e.classList.toggle('talk', v > .015);
+    if (e) e.classList.toggle('talk', v > .015 && !m.muted);
   }
 }, 200);

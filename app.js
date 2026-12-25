@@ -4,7 +4,7 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const PROTO = 6; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -181,6 +181,7 @@ async function begin(o) {
   const name = cleanN($('name').value);
   if (!name) { $('name').focus(); return startMsg('Gib zuerst deinen Namen ein.'); }
   primeAudio();
+  if (document.activeElement) document.activeElement.blur();
   const my = ++run;
   if (S.peer) { S.peer.destroy(); S.peer = null; }
   S.name = name; store.set('name', name);
@@ -619,7 +620,7 @@ setInterval(() => {
 
 function onMsg(m) {
   switch (m.k) {
-    case 'chat': chat(tidy(m.t).slice(0, 500), false, nameOf(m.from)); break;
+    case 'chat': chat(tidy(m.t).slice(0, 500), false, nameOf(m.from), m.from); break;
     case 'emoji': if (EMOJIS.has(m.e)) floaty(m.e); break;
     case 'src': followSrc(m.src, m.from); break;
     case 'cmd': if (S.lead && S.src && S.src.kind === 'file') act(!!m.playing, +m.t || 0); break;
@@ -1265,9 +1266,18 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Chat und Reaktionen ---------- */
-function line(text, cls) {
+/* Jede Person bekommt eine eigene Farbe, solange der Raum offen ist */
+const tones = new Map();
+function toneOf(id) { if (!tones.has(id)) tones.set(id, tones.size % 6 + 1); return 'tone' + tones.get(id); }
+function sender(who, id) { const b = document.createElement('b'); b.className = 'who ' + toneOf(id); b.textContent = who; return b; }
+let lastFrom = '';
+function line(text, cls, who, id) {
   const log = $('log'), p = document.createElement('p');
-  p.textContent = text; p.className = cls;
+  // Wie im Gruppenchat: Name nur über der ersten Nachricht hintereinander
+  if (who && lastFrom !== id) p.append(sender(who, id));
+  else if (who) p.classList.add('next');
+  lastFrom = who ? id : '';
+  p.append(text); if (cls) p.classList.add(cls);
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.append(p);
   if (stick || cls === 'me') log.scrollTop = log.scrollHeight;
@@ -1276,16 +1286,16 @@ function line(text, cls) {
 let atEnd = true, hh = 0;
 $('log').addEventListener('scroll', () => { const l = $('log'); if (l.clientHeight === hh) atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60; });
 if (window.ResizeObserver) { new ResizeObserver(() => { const l = $('log'); if (l.clientHeight !== hh) { hh = l.clientHeight; if (atEnd) l.scrollTop = l.scrollHeight; } }).observe($('log')); }
-function toast(text) {
-  const d = document.createElement('div'); d.textContent = text;
+function toast(text, who, id) {
+  const d = document.createElement('div'); if (who) d.append(sender(who, id)); d.append(text);
   $('toasts').append(d);
   while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
   setTimeout(() => d.remove(), 6000);
 }
 const say = t => { line(t, 'sys'); toast(t); };
-function chat(t, mine, who = S.name) {
-  line(!mine && S.cap > 2 ? who + ': ' + t : t, mine ? 'me' : '');
-  toast(who + ': ' + t);
+function chat(t, mine, who = S.name, id = S.id) {
+  line(t, mine ? 'me' : '', !mine && S.cap > 2 ? who : '', id);
+  toast(t, who, id);
   ext.post({ type: 'chat', who, t });
 }
 function sendChat(t) {
@@ -1294,6 +1304,8 @@ function sendChat(t) {
   if (!connected()) return say('Noch niemand da. Verschick erst die Einladung.');
   send({ k: 'chat', t }); chat(t, true);
 }
+// Senden darf die Tastatur nicht schließen
+{ const b = $('chatForm').querySelector('button'); b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('touchend', e => { e.preventDefault(); $('chatForm').requestSubmit(); }); }
 $('chatForm').onsubmit = e => { e.preventDefault(); sendChat($('chatIn').value); $('chatIn').value = ''; };
 let msgT;
 function stageMsg(t, ms = 5000) {

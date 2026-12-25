@@ -47,17 +47,55 @@ document.addEventListener('touchmove', e => {
   for (let n = e.target; n && n.nodeType === 1 && n !== document.body; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
   e.preventDefault();
 }, { passive: false });
-// Tastatur offen: Raum in den sichtbaren Teil einpassen, damit das Textfeld nicht verschwindet
-const vv = window.visualViewport;
+/* ---------- Tastatur am Handy ----------
+   Safari schiebt sonst die ganze Seite hoch. Hier bleibt sie stehen: Im Chat wird nur der Verlauf kürzer,
+   bei anderen Feldern rückt die Seite höchstens so weit hoch, wie nötig ist. */
+const vv = window.visualViewport, rootStyle = document.documentElement.style;
+const touchy = matchMedia('(pointer:coarse)').matches;
+const typing = () => { const e = document.activeElement; return e && (e.tagName === 'INPUT' && !/checkbox|radio|range|file/.test(e.type)) ? e : null; };
+let baseH = 0, baseW = 0, guess = 0;
+const kbKey = () => 'kb' + (innerWidth > innerHeight ? 'q' : 'h');
 function fit() {
-  const kb = !!vv && innerHeight - vv.height > 120 && vv.scale < 1.05, st = document.documentElement.style;
-  document.body.classList.toggle('kb', kb);
-  document.body.classList.toggle('kbchat', kb && document.activeElement === $('chatIn'));
-  if (kb) { st.setProperty('--app', vv.height + 'px'); st.setProperty('--off', vv.offsetTop + 'px'); } else { st.removeProperty('--app'); st.removeProperty('--off'); if (scrollY) scrollTo(0, 0); }
-  if (kb) $('log').scrollTop = $('log').scrollHeight;
+  if (!vv) return;
+  // innerHeight schrumpft auf manchen iPhones mit, darum zählt die größte bekannte Höhe
+  if (Math.abs(innerWidth - baseW) > 2) { baseW = innerWidth; baseH = 0; guess = 0; }
+  if (!typing()) baseH = Math.max(innerHeight, document.documentElement.clientHeight);
+  baseH = Math.max(baseH, innerHeight, vv.height);
+  const el = typing(), real = vv.scale < 1.05 ? baseH - vv.height : 0;
+  if (el && real > 140) { store.set(kbKey(), Math.round(real)); guess = 0; }
+  const kb = el ? real > 140 ? real : guess : 0, chatting = kb > 0 && el === $('chatIn');
+  document.body.classList.toggle('kb', kb > 0);
+  document.body.classList.toggle('kbchat', chatting);
+  const seen = baseH - kb;
+  if (kb) { rootStyle.setProperty('--seen', seen + 'px'); rootStyle.setProperty('--kb', kb + 'px'); } else { rootStyle.removeProperty('--seen'); rootStyle.removeProperty('--kb'); }
+  if (chatting) rootStyle.setProperty('--app', seen + 'px'); else rootStyle.removeProperty('--app');
+  // Übrige Felder: nur so weit anheben, dass die Zeile über der Tastatur steht
+  let up = 0;
+  if (kb && !chatting && !el.closest('dialog')) { const r = (el.closest('.row,form') || el).getBoundingClientRect(), page = el.closest('main'), y = page ? new DOMMatrix(getComputedStyle(page).transform).m42 : 0; up = Math.max(0, r.bottom - y + 14 - seen); }
+  rootStyle.setProperty('--up', -up + 'px');
+  // Schiebt Safari trotzdem, wieder zurück an den Anfang
+  if (scrollY || vv.offsetTop > 1) scrollTo(0, 0);
+  rootStyle.setProperty('--off', (kb && vv.offsetTop > 1 ? vv.offsetTop : 0) + 'px');
+  if (el && el.closest('.sheetbody')) { const b = el.closest('.sheetbody'), r = el.getBoundingClientRect(), q = b.getBoundingClientRect(); if (r.bottom > q.bottom - 12) b.scrollTop += r.bottom - q.bottom + 24; }
 }
-if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
-document.addEventListener('focusin', () => setTimeout(fit, 60)); document.addEventListener('focusout', () => setTimeout(fit, 60));
+if (vv) {
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+  addEventListener('orientationchange', () => setTimeout(fit, 300));
+  document.addEventListener('focusin', e => {
+    const el = typing(); if (!el) return fit();
+    if (touchy && isIOS) {
+      // Unsichtbare Felder holt Safari nicht selbst ins Bild: genau das würde den Sprung auslösen
+      el.style.opacity = '0'; setTimeout(() => { el.style.opacity = ''; }, 40);
+      // Platz schon machen, bevor die Tastatur da ist
+      if (baseH - vv.height < 140) { guess = +store.get(kbKey()) || Math.round(baseH * .4); clearTimeout(fit.t); fit.t = setTimeout(() => { guess = 0; fit(); }, 1200); }
+    }
+    fit();
+  });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!typing()) guess = 0; fit(); }, 30));
+  // Antippen des Films oder Verlaufs schließt die Tastatur
+  for (const x of ['stage', 'log']) $(x).addEventListener('click', e => { if (document.activeElement === $('chatIn') && !e.target.closest('input')) $('chatIn').blur(); });
+  fit();
+}
 
 /* Raum abschließen (nur Admin) */
 $('only').onchange = () => setOnly($('only').checked);

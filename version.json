@@ -1,10 +1,10 @@
 {
- "version": "1.6.0",
- "neu": "Eigene Emojis, feste Ansicht ohne Scrollen, Admin kann die Steuerung sperren.",
+ "version": "1.7.0",
+ "neu": "Tastatur springt nicht mehr, Namen im Gruppenchat wie bei WhatsApp.",
  "files": {
-  "index.html": "b9722b6edee0273f45e82aeccaa1851b46f6a65a63a38ccb10fe7d3f509a26b1",
-  "style.css": "50aa10d964d70ee8db4120cddfeef758e9f409fc507b5f8e615d126bd51033d8",
-  "app.js": "7b12ae75d6e5b686b343b4915ce1d709349103109a0f74254852e618825c2e6d",
+  "index.html": "79af402ffc6e10cd919e79d460e8c804e28506dcdb7dc850d5a369fa51685919",
+  "style.css": "17cae375be4c3432c5246d4d48867d274618b2b5a773d4fd629e05fb64f64c5f",
+  "app.js": "dc2d967515402ae5c529701032ca5c3c8e14af2a7bdddce65758c5b214c308d8",
   "medien.js": "782e42836c58c710fb156f31b7d2957b3a410f03cef7668c93adb20ea7d2dae4",
   "strom.js": "762ff2c7d400e613daed5273ba99b3e0b85c83d1700fc52b0e9f58833e2c8d75",
   "format.js": "ddd28a754212a7cc15d0b5d007e47126cf96901ceada95f2bef6104e8da80054",
@@ -13,7 +13,7 @@
   "hevc-decode.js": "12401d76a5063082b9fd1e87ce1069c3ac73d45c2d4e434e32499755b19a99eb",
   "hevc-decode.wasm": "450601a71473125e772f01437877eb97abcb3a55332553e205f352f500208a1d",
   "emoji.js": "58eebce399aeb18e5ff739ef7a694d90f7503574edf79cc956951cb78bcb8bd3",
-  "update.js": "e50520efaa650fc01d67c873b21f93edf6163b808acf850784c8096e2a2e7269",
+  "update.js": "477df22386a0a164ebd0a657abe0824f7f28828e43be5880e9836fec16d5feab",
   "peerjs.min.js": "95f57b9e94e1b96c829145b3f3ef0d04b332c9bda0567e144bed70d13712e3d0",
   "mediabunny.min.mjs": "e3792bdb58f6ea8de3d74a30b380057661a7621447a54df21090a0b3c8da8d8b",
   "mediabunny-ac3.min.mjs": "2544c01d52a6d8520ed03e34c7df5445aed5d03bf7dec53236f5e635040d4f22",
@@ -22,6 +22,6 @@
   "icon-180.png": "80b1261913523a31e1c2c222aeac6dd86bcd19c6d829de1309f1bfe5a9f54af4",
   "icon-192.png": "cb263b708316297234625687e5ca55d2f730ec455f79badf191984fcbdab2022",
   "icon-512.png": "fedf21953c37e20afd0cdcc57edcd2cc89ede25506021f85e0864dba2c831fac",
-  "dateflix-erweiterung.zip": "92a0b3fa8c6d42f17e934d07c67cf4eb63d7c66c93d78b0b6da9f3260ea8a37e"
+  "dateflix-erweiterung.zip": "11082378cbafc12db7057eeef913d68d853b26b6d12d01eb9aa25665d7bf1394"
  }
 }

@@ -268,8 +268,8 @@ body.cinema #stage.clock #streamBox{color:#fff}body.cinema #stage.clock .dimw{co
 /* ---------- Feste Seite ---------- */
 html,body{overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
 body{position:fixed;inset:0;min-height:0}
-#start,#room{height:var(--app,100dvh);min-height:0;transform:translateY(var(--off,0));overflow:hidden}
-.kb #start{overflow:auto}
+#start,#room{height:100dvh;min-height:0;transform:translateY(calc(var(--off,0px) + var(--up,0px)));overflow:hidden;transition:transform .25s ease-out}
+#room{height:var(--app,100dvh)}
 #start{padding-bottom:0}
 #start>*{flex:none}.sofa{flex:0 1 190px!important;min-height:0;height:190px}
 #start form{margin-bottom:auto}
@@ -286,8 +286,10 @@ body{position:fixed;inset:0;min-height:0}
 .watch .choices,.watch #ytForm,.watch #btnChange{display:none}
 .watch .barrow>button:not(#btnCinema):not(#btnFill),.watch #seek{opacity:.4}
 .watch .jump{display:none}
-.kb footer,.kb .options,.kb .reactrow{display:none}
-.kbchat #panel{display:none}
+.kbchat #talk footer,.kbchat .options,.kbchat .reactrow{display:none}
+.kbchat #talk{padding-bottom:8px}
+.kb .sheet{margin-bottom:var(--kb);max-height:calc(var(--seen) - 12px)}
+.kbchat #talk{min-height:130px}
 /* Kompakt, damit am Handy alles auf einen Blick passt */
 @media(max-width:599px),(max-height:620px){
   .choices{grid-template-columns:1fr 1fr;gap:8px;background:none;box-shadow:none;border-radius:0}
@@ -349,3 +351,9 @@ body{position:fixed;inset:0;min-height:0}
 @media(max-width:560px){body:not([data-cap='2']) .chair:not(.on){flex:0 0 auto;padding:0 12px}body:not([data-cap='2']) .chair{gap:2px}}
 @media(max-width:599px) and (max-height:600px){#choose h2{display:none}}
 @media(min-width:600px) and (max-height:520px){#start{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}#start>h1,#start>.gear{grid-row:1;grid-column:1;align-self:center}#start>.gear{position:static;justify-self:end}#start>.lead{grid-column:1;grid-row:2}#start>.sofa{grid-column:1;grid-row:3}#start footer{grid-column:1}#btnMic,#btnReady{font-size:14px;padding:0 10px;gap:5px}}
+
+.who{display:block;font-size:14px;font-weight:700;line-height:1.3;letter-spacing:0}
+#log p.next{margin-top:-2px}
+.tone1{color:#8a2be2}.tone2{color:#0a6e8f}.tone3{color:#b8420b}.tone4{color:#1d7a37}.tone5{color:#b01e6b}.tone6{color:#2456d6}
+#toasts .tone1{color:#d3a6ff}#toasts .tone2{color:#6fd6f5}#toasts .tone3{color:#ffab7a}#toasts .tone4{color:#74dd8f}#toasts .tone5{color:#ff93c8}#toasts .tone6{color:#9dbbff}
+@media(prefers-color-scheme:dark){.tone1{color:#d3a6ff}.tone2{color:#6fd6f5}.tone3{color:#ffab7a}.tone4{color:#74dd8f}.tone5{color:#ff93c8}.tone6{color:#9dbbff}}

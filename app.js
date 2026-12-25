@@ -4,7 +4,7 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const PROTO = 6; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -141,8 +141,8 @@ let hostInfo = null; try { hostInfo = JSON.parse(store.get('host', sessionStorag
 if (hashCode.length === 6) {
   document.body.classList.add('invited');
   $('code').value = hashCode;
-  $('btnJoin').classList.add('primary');
-  $('codeLabel').textContent = 'Du bist eingeladen in Raum';
+  $('codeLabel').hidden = false; $('codeLabel').textContent = hostInfo && hostInfo.code === hashCode ? 'Dein Raum ist noch offen.' : 'Du bist eingeladen. Gib deinen Namen ein und tritt bei.';
+  if (hostInfo && hostInfo.code === hashCode) $('btnJoin').textContent = 'Zurück in deinen Raum';
   S.needPw = /-pw$/.test(hashHead);
   if (S.needPw && !(hostInfo && hostInfo.code === hashCode)) $('pwJoinBox').hidden = false;
   if (hashSrv) try {
@@ -152,11 +152,22 @@ if (hashCode.length === 6) {
   } catch { startMsg('Der Einladungslink ist beschädigt. Lass ihn dir noch einmal schicken.'); }
 }
 $('btnOwn').onclick = () => { location.href = location.pathname; };
-$('btnCreate').onclick = () => begin({ host: true, code: randomCode(6), cap: chosenCap(), pw: $('pwHost').value, gate: $('gate').checked });
+/* Zwei klare Wege: erstellen oder beitreten. Sichtbar ist nur, was dafür nötig ist. */
+const joining = () => document.body.classList.contains('invited') || document.querySelector('[name=tab]:checked').value === 'join';
+function showTab(v) {
+  document.querySelector('[name=tab][value=' + v + ']').checked = true;
+  document.body.classList.toggle('join', joining());
+}
+document.querySelectorAll('[name=tab]').forEach(x => x.onchange = () => { store.set('tab', x.value); showTab(x.value); startMsg(''); });
+showTab(hashCode.length === 6 || store.get('tab') === 'join' ? 'join' : 'host');
+const create = () => begin({ host: true, code: randomCode(6), cap: chosenCap(), pw: $('pwHost').value, gate: $('gate').checked });
+$('btnCreate').onclick = create;
 $('startForm').onsubmit = e => {
   e.preventDefault();
+  if (!joining()) return create();
+  if (!cleanN($('name').value)) { $('name').focus(); return startMsg('Gib zuerst deinen Namen ein.'); }
   const c = cleanCode($('code').value);
-  if (c.length !== 6) return startMsg('Der Raumcode hat 6 Zeichen.');
+  if (c.length !== 6) { $('code').focus(); return startMsg('Der Raumcode hat 6 Zeichen.'); }
   if (hostInfo && hostInfo.code === c) return begin({ host: true, ...hostInfo });
   if (!$('pwJoinBox').hidden && !$('pwJoin').value) { $('pwJoin').focus(); return startMsg('Dieser Raum hat ein Passwort.'); }
   begin({ host: false, code: c, pw: $('pwJoinBox').hidden ? '' : $('pwJoin').value });
@@ -351,7 +362,7 @@ function removeMember(m, how) {
   pushRoster(m.id, how);
   gone(m, how);
 }
-const RELAY = ['chat', 'emoji', 'src', 'cmd', 'sync', 'beat', 'pos', 'note'];
+const RELAY = ['chat', 'emoji', 'src', 'cmd', 'sync', 'beat', 'pos', 'note', 'typing'];
 /* Niemand kann sich als jemand anderes ausgeben: gleiche Namen bekommen eine Nummer */
 function freeName(n, self) {
   const used = [S.name, ...[...S.members.values()].filter(m => m !== self).map(m => m.name)].map(x => x.toLowerCase());
@@ -359,7 +370,7 @@ function freeName(n, self) {
   for (let i = 2; ; i++) { const x = n.slice(0, 17) + ' ' + i; if (!used.includes(x.toLowerCase())) return x; }
 }
 /* So oft darf ein Gast etwas tun: [Anzahl, Sekunden]. Was darüber liegt, verpufft. */
-const RATE = { chat: [6, 5], emoji: [14, 2], src: [3, 10], cmd: [10, 4], sync: [10, 4], ready: [6, 5], mic: [6, 5], vol: [30, 3] };
+const RATE = { chat: [6, 5], emoji: [14, 2], src: [3, 10], cmd: [10, 4], sync: [10, 4], ready: [6, 5], mic: [6, 5], vol: [30, 3], typing: [8, 5] };
 function tooMuch(g, k) {
   const r = RATE[k]; if (!r) return false;
   const l = (g.rate = g.rate || {})[k] = (g.rate[k] || []).filter(t => now() - t < r[1] * 1000);
@@ -485,7 +496,8 @@ function lostHost(c) {
   if (S.conn !== c) return;
   S.conn = null; dialing = now() - 7000;
   for (const m of S.members.values()) cleanup(m);
-  S.members.clear(); paintSeats();
+  S.members.clear(); for (const id of [...writers.keys()]) setTyping(id, false);
+  paintSeats();
   if (S.leaving) return;
   // Rausgeflogen: auch hier anhalten, damit beide an derselben Stelle bleiben
   if (S.src && nowPlaying()) {
@@ -546,6 +558,7 @@ function joined(m) {
 }
 function micHint(m, on) { if (on && !m.mic && !S.mic && now() - (m.hintAt || -1e9) > 60000 && (m.hintAt = now())) say(m.name + ' spricht mit. Schalte dein Mikrofon ein, um zu antworten.'); }
 function gone(m, how) {
+  setTyping(m.id, false);
   cleanup(m);
   if (how !== 'swap') say(m.name + { bye: ' ist gegangen', kick: ' wurde entfernt' }[how] || m.name + ' hat die Verbindung verloren');
   const was = nowPlaying();
@@ -609,7 +622,8 @@ setInterval(() => {
 
 function onMsg(m) {
   switch (m.k) {
-    case 'chat': chat(tidy(m.t).slice(0, 500), false, nameOf(m.from), m.from); break;
+    case 'typing': setTyping(m.from, !!m.on); break;
+    case 'chat': setTyping(m.from, false); chat(tidy(m.t).slice(0, 500), false, nameOf(m.from), m.from); break;
     case 'emoji': if (EMOJIS.has(m.e)) floaty(m.e); break;
     case 'src': followSrc(m.src, m.from); break;
     case 'cmd': if (S.lead && S.src && S.src.kind === 'file') act(!!m.playing, +m.t || 0); break;
@@ -1287,11 +1301,28 @@ function chat(t, mine, who = S.name, id = S.id) {
   toast(t, who, id);
   ext.post({ type: 'chat', who, t });
 }
+/* „… schreibt“: wird beim Tippen gemeldet und verschwindet von selbst, wenn nichts mehr kommt */
+const writers = new Map();
+let typedAt = -1e9;
+function setTyping(id, on) {
+  clearTimeout(writers.get(id));
+  if (on && S.members.has(id)) writers.set(id, setTimeout(() => setTyping(id, false), 6000)); else writers.delete(id);
+  const names = [...writers.keys()].filter(x => S.members.has(x)).map(nameOf), l = $('log'), end = l.scrollHeight - l.scrollTop - l.clientHeight < 60;
+  $('typing').hidden = !names.length;
+  if (names.length) $('typingT').textContent = names.length === 1 ? names[0] + ' schreibt' : names.length === 2 ? names.join(' und ') + ' schreiben' : names.length + ' Personen schreiben';
+  l.classList.toggle('room4typing', !!names.length); if (end) l.scrollTop = l.scrollHeight;
+}
+function iType(on) {
+  if (on ? now() - typedAt < 2500 : typedAt < 0) return;
+  typedAt = on ? now() : -1e9; send({ k: 'typing', on });
+}
+$('chatIn').addEventListener('input', () => iType(!!$('chatIn').value.trim()));
+$('chatIn').addEventListener('blur', () => iType(false));
 function sendChat(t) {
   t = String(t || '').trim().slice(0, 500);
   if (!t) return;
   if (!connected()) return say('Noch niemand da. Verschick erst die Einladung.');
-  send({ k: 'chat', t }); chat(t, true);
+  typedAt = -1e9; send({ k: 'chat', t }); chat(t, true);
 }
 // Senden darf die Tastatur nicht schließen
 { const b = $('chatForm').querySelector('button'); b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('touchend', e => { e.preventDefault(); $('chatForm').requestSubmit(); }); }

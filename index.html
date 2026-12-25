@@ -2,7 +2,7 @@
 <html lang="de" data-app="zweisitzer">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f6eef4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1d1526" media="(prefers-color-scheme: dark)">
@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=1.8.0">
+<link rel="stylesheet" href="style.css?v=1.9.0">
 </head>
 <body data-view="start">
 
@@ -48,10 +48,17 @@
   <svg class="sofa" id="sofa" viewBox="0 0 360 190" aria-hidden="true"></svg>
 
   <form id="startForm" autocomplete="off">
+    <div class="seg tabs" id="tabs" role="radiogroup" aria-label="Was möchtest du?">
+      <label><input type="radio" name="tab" value="host" checked><span>Raum erstellen</span></label>
+      <label><input type="radio" name="tab" value="join"><span>Beitreten</span></label>
+    </div>
+    <p class="cap" id="codeLabel" hidden></p>
+    <p id="startMsg" class="msg" role="status"></p>
     <div class="group glass">
       <label class="row"><span>Name</span><input id="name" maxlength="20" placeholder="Wie heißt du?" autocomplete="given-name"></label>
     </div>
 
+    <div class="panes">
     <div id="hostBox">
       <div class="group glass">
         <div class="row"><span id="capLabel">Personen</span>
@@ -64,19 +71,19 @@
         <label class="row"><span>Passwort</span><input id="pwHost" type="text" maxlength="60" placeholder="Freiwillig" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
         <label class="row"><span>Gäste einzeln hereinlassen</span><input type="checkbox" class="sw" id="gate" checked></label>
       </div>
-      <button type="button" class="primary" id="btnCreate">Raum aufmachen</button>
+      <button type="button" class="primary" id="btnCreate">Raum erstellen</button>
     </div>
 
-    <div class="joinrow">
-      <p class="cap" id="codeLabel">Oder einem Raum beitreten</p>
+    <div id="joinBox">
       <div class="group glass">
-        <div class="row"><label for="code">Raumcode</label><input id="code" maxlength="6" placeholder="ABC234" autocapitalize="characters" spellcheck="false"><button type="submit" id="btnJoin">Beitreten</button></div>
-        <label class="row" id="pwJoinBox" hidden><span>Passwort</span><input id="pwJoin" type="text" maxlength="60" placeholder="Passwort des Raums" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+        <label class="row"><span>Raumcode</span><input id="code" maxlength="6" placeholder="ABC234" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>
+        <label class="row" id="pwJoinBox" hidden><span>Passwort</span><input id="pwJoin" type="text" maxlength="60" placeholder="Passwort des Raums" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="go"></label>
       </div>
+      <button type="submit" class="primary" id="btnJoin">Beitreten</button>
       <p id="viaServer" class="note" hidden></p>
     </div>
-    <p id="startMsg" class="msg" role="status"></p>
-    <button type="button" id="btnOwn" class="plain">Eigenen Raum aufmachen</button>
+    </div>
+    <button type="button" id="btnOwn" class="plain">Eigenen Raum erstellen</button>
   </form>
   <footer>mit <span class="heart">♥</span> gemacht von Kerem</footer>
 </main>
@@ -150,6 +157,7 @@
       <div id="emojis" role="group" aria-label="Reaktionen"></div>
     </div>
     <div id="log" role="log" aria-label="Chat"></div>
+    <div id="typing" aria-live="polite" hidden><span id="typingT"></span></div>
     <form id="chatForm" autocomplete="off">
       <input id="chatIn" maxlength="500" placeholder="Nachricht" aria-label="Nachricht" enterkeyhint="send">
       <button aria-label="Senden"><svg><use href="#i-send"/></svg></button>
@@ -185,7 +193,7 @@
 
     <p class="cap">Updates</p>
     <div class="group">
-      <div class="row"><span>Version</span><span class="val" id="ver"></span></div>
+      <div class="row" id="verRow"><span>Version</span><span class="val" id="ver"></span></div>
       <label class="row"><span>Automatisch aktualisieren</span><input type="checkbox" class="sw" id="auto"></label>
       <button class="row action" id="btnUpd">Nach Updates suchen</button>
     </div>
@@ -225,12 +233,12 @@
 <div id="knocks" popover="manual" role="alertdialog" aria-label="Wartende Gäste"></div>
 <input id="fileIn" type="file" accept="video/*,.mkv,.mp4,.m4v,.mov,.webm,.ts,.m2ts,.mts,.avi" hidden>
 <script src="peerjs.min.js"></script>
-<script src="sofa.js?v=1.8.0"></script>
-<script src="app.js?v=1.8.0"></script>
-<script src="medien.js?v=1.8.0"></script>
-<script src="strom.js?v=1.8.0"></script>
-<script src="format.js?v=1.8.0"></script>
-<script src="emoji.js?v=1.8.0"></script>
-<script src="update.js?v=1.8.0"></script>
+<script src="sofa.js?v=1.9.0"></script>
+<script src="app.js?v=1.9.0"></script>
+<script src="medien.js?v=1.9.0"></script>
+<script src="strom.js?v=1.9.0"></script>
+<script src="format.js?v=1.9.0"></script>
+<script src="emoji.js?v=1.9.0"></script>
+<script src="update.js?v=1.9.0"></script>
 </body>
 </html>

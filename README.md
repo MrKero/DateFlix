@@ -26,7 +26,7 @@ Ein Film, mehrere Orte, ein Sofa: DateFlix ist eine Web-App, mit der 2 bis 4 Per
 
 ## So geht's
 
-1. Namen eingeben, Personenzahl und bei Bedarf ein Passwort wählen, **Raum aufmachen**
+1. **Raum erstellen** wählen, Namen eingeben, Personenzahl und bei Bedarf ein Passwort festlegen. Gäste öffnen einfach den Link oder wählen **Beitreten** und geben den Raumcode ein
 2. Link verschicken. Das Passwort steht nicht im Link und muss getrennt weitergegeben werden
 3. Gäste mit **Hereinlassen** freigeben
 4. Film wählen und Play drücken

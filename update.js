@@ -53,6 +53,7 @@ document.addEventListener('touchmove', e => {
 const vv = window.visualViewport, rootStyle = document.documentElement.style;
 const touchy = matchMedia('(pointer:coarse)').matches;
 const typing = () => { const e = document.activeElement; return e && (e.tagName === 'INPUT' && !/checkbox|radio|range|file/.test(e.type)) ? e : null; };
+let kbInfo = '', kbLast = '';
 let baseH = 0, baseW = 0, guess = 0;
 const kbKey = () => 'kb' + (innerWidth > innerHeight ? 'q' : 'h');
 function fit() {
@@ -63,6 +64,7 @@ function fit() {
   baseH = Math.max(baseH, innerHeight, vv.height);
   const el = typing(), real = vv.scale < 1.05 ? baseH - vv.height : 0;
   if (el && real > 140) { store.set(kbKey(), Math.round(real)); guess = 0; }
+  // Meldet der Browser die Tastatur gar nicht, bleibt es am Handy bei der Schätzung. Sonst läge das Feld wieder dahinter.
   const kb = el ? real > 140 ? real : guess : 0, chatting = kb > 0 && el === $('chatIn');
   document.body.classList.toggle('kb', kb > 0);
   document.body.classList.toggle('kbchat', chatting);
@@ -74,7 +76,9 @@ function fit() {
   if (kb && !chatting && !el.closest('dialog')) { const r = (el.closest('.row,form') || el).getBoundingClientRect(), page = el.closest('main'), y = page ? new DOMMatrix(getComputedStyle(page).transform).m42 : 0; up = Math.max(0, r.bottom - y + 14 - seen); }
   rootStyle.setProperty('--up', -up + 'px');
   // Schiebt Safari trotzdem, wieder zurück an den Anfang
-  if (scrollY || vv.offsetTop > 1) scrollTo(0, 0);
+  if ((kb || !el) && (scrollY || vv.offsetTop > 1)) scrollTo(0, 0);
+  kbInfo = [baseH, innerHeight, Math.round(vv.height), Math.round(vv.offsetTop), Math.round(real), guess].join(' / ');
+  if (el) kbLast = kbInfo;
   rootStyle.setProperty('--off', (kb && vv.offsetTop > 1 ? vv.offsetTop : 0) + 'px');
   if (el && el.closest('.sheetbody')) { const b = el.closest('.sheetbody'), r = el.getBoundingClientRect(), q = b.getBoundingClientRect(); if (r.bottom > q.bottom - 12) b.scrollTop += r.bottom - q.bottom + 24; }
 }
@@ -87,7 +91,7 @@ if (vv) {
       // Unsichtbare Felder holt Safari nicht selbst ins Bild: genau das würde den Sprung auslösen
       el.style.opacity = '0'; setTimeout(() => { el.style.opacity = ''; }, 40);
       // Platz schon machen, bevor die Tastatur da ist
-      if (baseH - vv.height < 140) { guess = +store.get(kbKey()) || Math.round(baseH * .4); clearTimeout(fit.t); fit.t = setTimeout(() => { guess = 0; fit(); }, 1200); }
+      if (baseH - vv.height < 140) { guess = +store.get(kbKey()) || Math.round(baseH * .4); clearTimeout(fit.t); if (!/iPhone/.test(navigator.userAgent)) fit.t = setTimeout(() => { guess = 0; fit(); }, 1200); }
     }
     fit();
   });
@@ -183,6 +187,8 @@ const autoOn = () => store.get('auto') !== 'aus';
 $('auto').checked = autoOn();
 $('auto').onchange = () => { store.set('auto', $('auto').checked ? 'an' : 'aus'); if ($('auto').checked) autoUpdate(); };
 const canPin = 'serviceWorker' in navigator && 'caches' in window && window.crypto && crypto.subtle;
+// Fünfmal auf „Version“ tippen: Messwerte zur Tastatur, falls dort noch etwas nicht stimmt
+{ let c = 0, t = 0; $('verRow').onclick = () => { clearTimeout(t); t = setTimeout(() => { c = 0; }, 1500); if (++c >= 5) { c = 0; updMsg('Tastatur: ' + (kbLast || kbInfo) + (matchMedia('(display-mode: standalone)').matches ? ', Homescreen' : ', Browser')); } }; }
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function latest() {
   const r = await fetch('version.json?upd=' + Date.now(), { cache: 'no-store' });

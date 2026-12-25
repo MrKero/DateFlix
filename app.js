@@ -4,7 +4,8 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.2';
+const VERSION = '1.3.0';
+const PROTO = 3; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const EMOJIS = ['😂', '😍', '😱', '😭', '👏', '🍿', '❤️'];
@@ -30,7 +31,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const S = {
   host: false, code: '', name: '', pw: '', key: null, needPw: false, cap: 2, gate: true,
   me: store.get('me', sessionStorage) || randomCode(16),
-  peer: null, id: '', cert: null,
+  peer: null, id: '', ice: {},
   conn: null,              // nur bei Gästen: Verbindung zum Raum
   members: new Map(),      // alle anderen im Raum, Schlüssel ist die Peer-ID
   lastSeen: 0, rtt: 80, ready: false, mic: null,
@@ -72,8 +73,7 @@ function iceOf(srv) {
 async function peerOptions() {
   const srv = activeServer(), o = {};
   const config = srv && srv.turn ? { iceServers: iceOf(srv), iceTransportPolicy: srv.relay ? 'relay' : 'all' } : { ...peerjs.util.defaultConfig };
-  // Ein festes Zertifikat pro Sitzung: so lässt sich jede Medienverbindung dem geprüften Gerät zuordnen
-  try { S.cert = S.cert || await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' }); config.certificates = [S.cert]; } catch { S.cert = null; }
+  S.ice = config;
   o.config = config;
   if (srv && srv.url) {
     const u = new URL(srv.url);
@@ -90,12 +90,13 @@ function fillServerForm() {
   for (const k in srvField) srvField[k].value = s[k] || '';
   $('srvRelay').checked = !!s.relay;
   $('srvState').textContent = s.url || s.turn ? 'aktiv' : '';
+  $('srvGroup').open = !!(s.url || s.turn);
   $('btnSrvOff').hidden = !(s.url || s.turn);
 }
 const srvMsg = t => { $('srvMsg').textContent = t || ''; };
 $('btnSrvSave').onclick = async () => {
   let s; try { s = readServerForm(); } catch (e) { return srvMsg(e.message); }
-  if (!s) return srvMsg('Trag eine Serveradresse oder eine TURN-Adresse ein.');
+  if (!s) return srvMsg('Trag eine Vermittlung oder eine TURN-Adresse ein.');
   $('btnSrvSave').disabled = true; srvMsg('Prüfe …');
   const out = [];
   let ok = true;
@@ -122,6 +123,7 @@ fillServerForm();
 /* ---------- Start ---------- */
 $('name').value = store.get('name') || '';
 const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+const cleanN = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 20);
 const startMsg = t => { $('startMsg').textContent = t || ''; };
 const ZAHL = { 2: 'zwei', 3: 'drei', 4: 'vier' };
 
@@ -175,10 +177,12 @@ let run = 0; // zählt Startversuche, damit alte Antworten ins Leere laufen
 async function begin(o) {
   if (!window.RTCPeerConnection) return startMsg('Dieser Browser kann keine Direktverbindung aufbauen.');
   if (o.pw && !(window.crypto && crypto.subtle)) return startMsg('Für ein Passwort muss die Seite über https laufen.');
+  const name = cleanN($('name').value);
+  if (!name) { $('name').focus(); return startMsg('Gib zuerst deinen Namen ein.'); }
+  primeAudio();
   const my = ++run;
   if (S.peer) { S.peer.destroy(); S.peer = null; }
-  S.name = $('name').value.trim() || (o.host ? 'Gastgeber' : 'Gast');
-  store.set('name', $('name').value.trim());
+  S.name = name; store.set('name', name);
   S.host = o.host; S.code = o.code; S.pw = o.pw || ''; S.cap = clamp(+o.cap || 2, 2, 4); S.leaving = false;
   S.gate = o.gate !== false; S.waiting = null;
   approved.clear(); for (const x of o.approved || []) approved.add(x);
@@ -197,7 +201,6 @@ async function openPeer(tries, my = run) {
     if (S.host) enterRoom(); else { dialing = -1e9; dial(); }
   });
   p.on('connection', c => S.host ? incoming(c) : c.close());
-  p.on('call', onCall);
   p.on('disconnected', () => {
     if (!S.leaving && S.peer === p) setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 1500);
   });
@@ -278,7 +281,7 @@ function knock(c, d, me, pwOk) {
   return new Promise(done => {
     if (knocks.has(me)) knocks.get(me)(null);
     if (knocks.size >= 4) return done(false);
-    const name = String(d.name || 'Gast').slice(0, 20), dev = String(d.dev || '').slice(0, 20);
+    const name = cleanN(d.name), dev = String(d.dev || '').slice(0, 20);
     const el = document.createElement('div'), t = document.createElement('p'), b = document.createElement('b'), i = document.createElement('span');
     b.textContent = name + ' möchte rein';
     i.textContent = [dev, pwOk ? 'Passwort richtig' : 'ohne Passwort'].filter(Boolean).join(', ');
@@ -286,7 +289,8 @@ function knock(c, d, me, pwOk) {
     const btn = (text, cls, v) => { const x = document.createElement('button'); x.textContent = text; x.className = cls; x.onclick = () => end(v); return x; };
     el.append(t, btn('Ablehnen', 'ghost', false), btn('Hereinlassen', 'primary', true));
     $('knocks').append(el);
-    const end = v => { if (!knocks.has(me) || knocks.get(me) !== end) return; knocks.delete(me); el.remove(); title(); done(v); };
+    if ($('knocks').showPopover) { try { $('knocks').hidePopover(); } catch {} $('knocks').showPopover(); }
+    const end = v => { if (!knocks.has(me) || knocks.get(me) !== end) return; knocks.delete(me); el.remove(); if (!knocks.size && $('knocks').hidePopover) try { $('knocks').hidePopover(); } catch {} title(); done(v); };
     knocks.set(me, end); title();
     c.on('close', () => end(null));
     ext.post({ type: 'chat', who: 'DateFlix', t: name + ' möchte rein. Entscheide im Raum-Tab.' });
@@ -298,7 +302,7 @@ function incoming(c) {
   let busy = false;
   const deny = why => { try { c.send({ k: 'deny', why }); } catch {} setTimeout(() => c.close(), 600); };
   const t = setTimeout(() => { if (!c.member && !c.knocking) c.close(); }, 20000);
-  c.on('open', () => now() < blockedUntil ? deny('busy') : c.send({ k: 'ask', pw: !!S.pw, n, v: VERSION }));
+  c.on('open', () => now() < blockedUntil ? deny('busy') : c.send({ k: 'ask', pw: !!S.pw, n, v: VERSION, proto: PROTO }));
   c.on('close', () => { clearTimeout(t); if (c.member) removeMember(c.member, 'lost'); });
   c.on('error', () => c.close());
   c.on('data', async d => {
@@ -306,6 +310,8 @@ function incoming(c) {
     if (c.member) return fromGuest(c.member, d);
     if (d.k !== 'auth' || busy) return;
     busy = true;
+    if (d.proto !== PROTO) return deny('old');
+    if (!cleanN(d.name)) return deny('name');
     const { mine, theirs } = fps(c);
     let mac = '';
     if (S.pw) {
@@ -332,18 +338,17 @@ function incoming(c) {
     if (old) { if (old.me === me) try { old.conn.send({ k: 'replaced' }); } catch {} removeMember(old, 'swap'); }
     if (S.members.size >= S.cap - 1) return deny('full');
     if (!c.open) return;
-    const m = c.member = newMember({ id: c.peer, name: String(d.name || 'Gast').slice(0, 20), fp: d.cert ? theirs : '' });
+    const m = c.member = newMember({ id: c.peer, name: cleanN(d.name) });
     Object.assign(m, { conn: c, me, lastSeen: now(), rtt: 80 });
-    c.send({ k: 'welcome', mac, cap: S.cap, src: S.src, leader: S.lead ? S.id : S.members.has(S.leader) ? S.leader : null, list: rosterList(mine) });
+    c.send({ k: 'welcome', mac, cap: S.cap, src: S.src, leader: S.lead ? S.id : S.members.has(S.leader) ? S.leader : null, list: rosterList() });
     S.members.set(m.id, m);
     pushRoster();
     joined(m);
   });
 }
-const newMember = o => ({ ready: false, mic: false, fp: '', film: null, voiceOut: null, voiceIn: null, audio: null, ...o });
-function rosterList(myFp) {
-  if (myFp) S.fp = S.cert ? myFp : '';
-  return [{ id: S.id, name: S.name, ready: S.ready, mic: !!S.mic, fp: S.fp || '' }, ...[...S.members.values()].map(m => ({ id: m.id, name: m.name, ready: m.ready, mic: m.mic, fp: m.fp }))];
+const newMember = o => ({ ready: false, mic: false, film: null, voice: null, audio: null, ...o });
+function rosterList() {
+  return [{ id: S.id, name: S.name, ready: S.ready, mic: !!S.mic }, ...[...S.members.values()].map(m => ({ id: m.id, name: m.name, ready: m.ready, mic: m.mic }))];
 }
 function pushRoster(left, how) { send({ k: 'roster', list: rosterList(), left, how }); paintSeats(); checkReady(); }
 function removeMember(m, how) {
@@ -361,7 +366,18 @@ function fromGuest(g, m) {
     case 'pong': g.rtt = g.rtt * .7 + clamp(now() - m.s, 0, 2000) * .3; return;
     case 'bye': return removeMember(g, 'bye');
     case 'ready': g.ready = !!m.on; return pushRoster();
-    case 'mic': g.mic = !!m.on; if (!g.mic) hush(g); return pushRoster();
+    case 'mic': micHint(g, !!m.on); g.mic = !!m.on; return pushRoster();
+    case 'name': { // höchstens alle 30 s, eine Sekunde Spielraum fürs Netz
+      const n = cleanN(m.name);
+      if (!n || n === g.name || now() - (g.nameAt || -1e9) < 29000) return;
+      g.nameAt = now(); say(g.name + ' heißt jetzt ' + n); g.name = n; return pushRoster();
+    }
+    case 'sig': {
+      if (m.to === S.id) return onSig({ ...m, from: g.id });
+      const o = S.members.get(m.to);
+      if (o && o.conn.open) o.conn.send({ ...m, from: g.id });
+      return;
+    }
   }
   if (!RELAY.includes(m.k)) return;
   const x = { ...m, from: g.id, lag: g.rtt / 2 };
@@ -392,11 +408,12 @@ function dial() {
     if (!d || typeof d !== 'object') return;
     if (S.conn === c) return fromHost(d);
     if (d.k === 'ask') {
+      if (d.proto !== PROTO) { c.close(); return stopDial('Ihr habt verschiedene Versionen von DateFlix. Ladet die App beide neu oder sucht in den Einstellungen nach Updates.'); }
       if (d.pw && !S.pw) return askPassword('Dieser Raum hat ein Passwort.');
       if (!d.pw && (S.needPw || S.pw)) { c.close(); return stopDial('Dieser Raum fragt nicht nach dem Passwort. Zur Sicherheit habe ich abgebrochen. Lass dir den Link noch einmal schicken.'); }
       hostN = d.n; myN = randomCode(24);
       const { mine, theirs } = fps(c);
-      c.send({ k: 'auth', n: myN, mac: S.pw ? await proof('gast', hostN, myN, mine, theirs) : '', name: S.name, dev: DEVICE, me: S.me, cert: !!S.cert });
+      c.send({ k: 'auth', n: myN, mac: S.pw ? await proof('gast', hostN, myN, mine, theirs) : '', name: S.name, dev: DEVICE, me: S.me, proto: PROTO });
     }
     if (d.k === 'wait') {
       S.waiting = c;
@@ -407,7 +424,7 @@ function dial() {
       S.waiting = null;
       c.close();
       if (d.why === 'pw') return askPassword('Das Passwort stimmt nicht.');
-      stopDial({ full: 'In diesem Raum sind schon alle Plätze besetzt.', kick: 'Du wurdest aus diesem Raum entfernt.', no: 'Der Gastgeber hat dich nicht hereingelassen.', busy: 'Der Raum ist nach zu vielen falschen Passwörtern kurz gesperrt. Versuch es in einer Minute noch einmal.' }[d.why] || 'Der Raum hat abgelehnt.');
+      stopDial({ full: 'In diesem Raum sind schon alle Plätze besetzt.', kick: 'Du wurdest aus diesem Raum entfernt.', old: 'Ihr habt verschiedene Versionen von DateFlix. Lade die App neu.', name: 'Ohne Namen kommst du nicht in den Raum.', no: 'Der Gastgeber hat dich nicht hereingelassen.', busy: 'Der Raum ist nach zu vielen falschen Passwörtern kurz gesperrt. Versuch es in einer Minute noch einmal.' }[d.why] || 'Der Raum hat abgelehnt.');
     }
     if (d.k === 'welcome') {
       if (S.pw) { const { mine, theirs } = fps(c); if (d.mac !== await proof('raum', hostN, myN, mine, theirs)) { c.close(); return stopDial('Der Raum kennt das Passwort nicht. Die Verbindung könnte manipuliert sein.'); } }
@@ -459,6 +476,7 @@ function fromHost(m) {
     case 'ping': S.conn.send({ k: 'pong', s: m.s }); return;
     case 'pong': S.rtt = S.rtt * .7 + clamp(now() - m.s, 0, 2000) * .3; return;
     case 'roster': return applyRoster(m.list, false, m.left, m.how);
+    case 'sig': return onSig({ ...m, from: m.from || S.conn.peer });
     case 'kick': return toStart('Du wurdest aus dem Raum entfernt.', location.pathname);
     case 'replaced': return toStart('Du bist in einem anderen Fenster in diesem Raum.');
     case 'bye': return toStart(nameOf(S.conn.peer) + ' hat den Raum geschlossen.', location.pathname);
@@ -476,12 +494,15 @@ function applyRoster(list, first, left, how) {
     let m = S.members.get(e.id);
     const fresh = !m;
     if (fresh) S.members.set(e.id, m = newMember({ id: e.id }));
-    if (m.mic && !e.mic) hush(m);
-    Object.assign(m, { name: String(e.name || 'Gast').slice(0, 20), ready: !!e.ready, mic: !!e.mic, fp: String(e.fp || '') });
+    const name = cleanN(e.name) || 'Gast';
+    if (!fresh && name !== m.name) say(m.name + ' heißt jetzt ' + name);
+    Object.assign(m, { name });
+    micHint(m, !!e.mic);
+    Object.assign(m, { ready: !!e.ready, mic: !!e.mic });
     if (fresh && !first) joined(m);
   }
   for (const m of [...S.members.values()]) if (!seen.has(m.id)) { S.members.delete(m.id); gone(m, m.id === left ? how : 'lost'); }
-  paintSeats(); checkReady(); retryCalls();
+  paintSeats(); checkReady();
 }
 
 /* ---------- Für alle: kommen, gehen, Nachrichten ---------- */
@@ -495,8 +516,7 @@ function joined(m) {
   syncMedia();
   showChooser(!S.src || !$('panel').hidden);
 }
-function hush(m) { if (m.voiceIn) { m.voiceIn.close(); m.voiceIn = null; } if (m.audio) { m.audio.remove(); blocked.delete(m.audio); m.audio = null; } }
-function cleanup(m) { if (m.film) m.film.close(); if (m.voiceOut) m.voiceOut.close(); m.film = m.voiceOut = null; hush(m); }
+function micHint(m, on) { if (on && !m.mic && !S.mic) say(m.name + ' spricht mit. Schalte dein Mikrofon ein, um zu antworten.'); }
 function gone(m, how) {
   cleanup(m);
   if (how !== 'swap') say(m.name + { bye: ' ist gegangen', kick: ' wurde entfernt' }[how] || m.name + ' hat die Verbindung verloren');
@@ -517,16 +537,19 @@ function takeLead() { S.lead = true; S.leader = S.id; send({ k: 'src', src: S.sr
 
 function paintSeats() {
   const row = $('seats'); row.replaceChildren();
-  const chair = (text, cls, m) => {
-    const e = document.createElement(m && S.host ? 'button' : 'span');
-    e.className = 'chair ' + cls; e.append(text);
+  const icon = on => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', on ? '#i-mic' : '#i-micoff'); s.append(u); return s; };
+  const chair = (o, m) => {
+    const e = document.createElement(m && S.host ? 'button' : 'span'), n = document.createElement('span');
+    e.className = 'chair on' + (o.mic ? ' mic' : ''); e.dataset.id = m ? m.id : 'me';
+    n.textContent = (o.ready ? '✓ ' : '') + o.name;
+    e.append(icon(o.mic), n);
+    e.setAttribute('aria-label', o.name + ', Mikrofon ' + (o.mic ? 'an' : 'aus') + (o.ready ? ', bereit' : ''));
     if (m && S.host) { e.title = m.name + ' entfernen'; e.onclick = () => kick(m); }
     row.append(e);
   };
-  const lab = (n, r) => (r ? '✓ ' : '') + n;
-  chair(lab(S.name, S.ready), 'on' + (S.mic ? ' talk' : ''));
-  for (const m of S.members.values()) chair(lab(m.name, m.ready), 'on' + (m.mic ? ' talk' : ''), m);
-  for (let i = S.members.size + 1; i < S.cap; i++) chair(!S.host && !S.conn ? 'Suche …' : 'frei', !S.host && !S.conn ? 'wait' : '');
+  chair({ name: S.name, ready: S.ready, mic: !!S.mic });
+  for (const m of S.members.values()) chair(m, m);
+  for (let i = S.members.size + 1; i < S.cap; i++) { const e = document.createElement('span'), w = !S.host && !S.conn; e.className = 'chair' + (w ? ' wait' : ''); e.textContent = w ? 'Suche …' : 'frei'; row.append(e); }
   document.body.dataset.cap = S.cap;
 }
 /* Bereit-Haken: nur eine Anzeige, Play geht immer */
@@ -575,28 +598,6 @@ function onMsg(m) {
   }
 }
 
-/* ---------- Medienverbindungen: Film sternförmig, Stimme jeder mit jedem ---------- */
-function syncMedia() {
-  for (const m of S.members.values()) {
-    if (S.lead && S.src && S.src.kind === 'file' && capture.live() && !m.film) callFilm(m);
-    if (S.mic && !m.voiceOut) {
-      m.voiceOut = S.peer.call(m.id, S.mic, { metadata: { type: 'voice' } });
-      if (m.voiceOut) guard(m.voiceOut, m);
-    }
-  }
-  retryCalls();
-}
-/* Prüft, ob am anderen Ende wirklich das geprüfte Gerät sitzt */
-function guard(call, m) {
-  const pc = call.peerConnection;
-  if (!pc || !m.fp) return;
-  const check = () => {
-    const f = fpOf(pc.remoteDescription);
-    if (f && f !== m.fp) { call.close(); say('Eine Verbindung zu ' + m.name + ' war nicht echt und wurde getrennt.'); }
-  };
-  pc.addEventListener('signalingstatechange', check); check();
-}
-
 /* ---------- Filmquelle wählen ---------- */
 function showChooser(on) {
   $('panel').hidden = !on;
@@ -609,7 +610,7 @@ function showChooser(on) {
   $('btnChange').textContent = on ? 'Zurück zum Film' : 'Anderen Film wählen';
   if (on) stage.classList.remove('idle');
 }
-const chooseMsg = t => { $('chooseMsg').textContent = t || ''; };
+const chooseMsg = (t, calm) => { $('chooseMsg').textContent = t || ''; $('chooseMsg').classList.toggle('calm', !!calm); };
 document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => {
   chooseMsg('');
   $('ytForm').hidden = b.dataset.src !== 'yt';
@@ -633,16 +634,23 @@ $('ytForm').onsubmit = e => {
   $('ytUrl').value = '';
   leadSrc({ kind: 'yt', id });
 };
-$('fileIn').onchange = () => {
+if (isIOS) $('fileIn').removeAttribute('accept'); // sonst graut das iPhone MKV-Dateien aus
+$('fileIn').onchange = async () => {
   const f = $('fileIn').files[0];
   $('fileIn').value = '';
-  if (f) leadSrc({ kind: 'file', title: f.name.replace(/\.\w+$/, '') }, f);
+  if (!f) return;
+  chooseMsg('Datei wird geprüft …', true);
+  try {
+    const p = await prepareFile(f);
+    chooseMsg('');
+    if (p) leadSrc({ kind: 'file', title: f.name.replace(/\.\w+$/, '') }, p);
+  } catch (e) { if (prep.open) prep.close(); chooseMsg(e.message); }
 };
 
 function resetPlayers() {
   brake(null); S.hold = null; for (const m of S.members.values()) { m.pos = null; m.bufAt = 0; }
-  for (const m of S.members.values()) if (m.film) { m.film.close(); m.film = null; }
-  if (S.filmIn) { S.filmIn.close(); S.filmIn = null; }
+  for (const m of S.members.values()) closeLink(m, 'film');
+  S.filmIn = null;
   capture.stop();
   film.pause(); film.srcObject = null; film.removeAttribute('src'); film.load();
   if (film._url) { URL.revokeObjectURL(film._url); film._url = null; }
@@ -663,7 +671,7 @@ function leadSrc(src, file) {
   if (src.kind === 'file') openFile(file);
   if (src.kind === 'yt') yt.open(src.id);
   if (src.kind === 'stream') openStream();
-  $('qualBox').hidden = src.kind !== 'file';
+  
   setReady(false);
   showChooser(false);
   if (src.title) say('Es läuft: ' + src.title);
@@ -673,7 +681,7 @@ function noSrc(quiet) {
   resetPlayers();
   const mine = S.lead;
   S.src = null; S.lead = false; S.leader = null;
-  $('qualBox').hidden = true;
+  
   if ((mine || S.host) && !quiet) send({ k: 'src', src: { kind: 'none' } });
   showChooser(true);
 }
@@ -686,13 +694,12 @@ function followSrc(src, from) {
   S.lead = false; S.leader = from; S.src = src; S.known = false; // Stand des anderen noch unbekannt
   S.want = { playing: false, t: 0, at: now() };
   S.view = { playing: false, t: 0, dur: 0, at: now() };
-  $('qualBox').hidden = true;
+  
   if (src.kind === 'file') stageMsg('Warte auf das Bild …', 0);
   if (src.kind === 'yt' && /^[\w-]{11}$/.test(src.id)) yt.open(src.id);
   if (src.kind === 'stream') openStream();
   if (!again) setReady(false);
   showChooser(false);
-  retryCalls();
   if (src.title && !again) say(nameOf(from) + ' zeigt: ' + String(src.title).slice(0, 120));
 }
 
@@ -876,11 +883,11 @@ film.addEventListener('playing', () => {
   // Chrome beendet die Spuren am Filmende und legt neue an: dann neu übertragen
   if (!capture.live()) capture.start();
   const track = capture.stream.getVideoTracks()[0];
-  for (const m of S.members.values()) if (m.film && m.film.track !== track) { m.film.close(); m.film = null; }
+  for (const m of S.members.values()) if (m.film && m.film.track !== track) closeLink(m, 'film');
   syncMedia();
   // Ton-Prüfung (Chrome/Edge): AC3 und DTS werden oft stumm abgespielt
   if ('webkitAudioDecodedByteCount' in film) setTimeout(() => {
-    if (!film.paused && film.currentTime > 2 && film.webkitAudioDecodedByteCount === 0) stageMsg('Kein Ton erkannt. Falls der Film Ton hat, ist er wohl AC3 oder DTS: mit HandBrake in AAC umwandeln.', 12000);
+    if (!film.paused && film.currentTime > 2 && film.webkitAudioDecodedByteCount === 0) stageMsg('Kein Ton erkannt. Falls der Film Ton hat, ist er wohl AC3 oder DTS: lade ihn als MKV oder wandle ihn mit HandBrake um.', 12000);
   }, 4000);
 });
 
@@ -936,22 +943,9 @@ function hifi(sdp) {
 /* Bild gleich scharf starten statt mit 300 kbit/s hochzutasten (Chrome/Edge) */
 const filmAnswer = sdp => hifi(sdp).replace(/(a=fmtp:\d+ (?:[^\r\n]*(?:profile-level-id|profile-id|level-idx)=)[^\r\n]*)/g, '$1;x-google-start-bitrate=2500');
 
-function callFilm(m) {
-  const call = m.film = S.peer.call(m.id, capture.stream, { metadata: { type: 'film', n: S.src.n }, sdpTransform: hifi });
-  if (!call) return;
-  call.track = capture.stream.getVideoTracks()[0];
-  guard(call, m);
-  const pc = call.peerConnection;
-  try { // H.264 bevorzugen: das kann das iPhone in Hardware
-    const caps = RTCRtpSender.getCapabilities('video').codecs;
-    const sorted = [...caps.filter(c => /h264/i.test(c.mimeType)), ...caps.filter(c => !/h264/i.test(c.mimeType))];
-    pc.getTransceivers().filter(t => t.sender.track && t.sender.track.kind === 'video').forEach(t => t.setCodecPreferences(sorted));
-  } catch {}
-  pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') tuneFilm(call); if (pc.connectionState === 'failed' && m.film === call) { call.close(); m.film = null; setTimeout(syncMedia, 1500); } });
-}
 async function tuneFilm(call) {
   if (!call) { for (const m of S.members.values()) if (m.film) tuneFilm(m.film); return; }
-  const pc = call.peerConnection;
+  const pc = call.pc;
   if (!pc) return;
   const q = QUAL[$('qual').value];
   for (const s of pc.getSenders()) {
@@ -971,80 +965,16 @@ $('qual').onchange = () => { store.set('qual', $('qual').value); lastBytes = 0; 
 
 let lastBytes = 0, slow = 0;
 setInterval(async () => {
-  const pcs = S.lead ? [...S.members.values()].map(m => m.film && m.film.peerConnection).filter(pc => pc && pc.connectionState === 'connected') : [];
+  const pcs = S.lead ? [...S.members.values()].map(m => m.film && m.film.pc).filter(pc => pc && pc.connectionState === 'connected') : [];
   if (!pcs.length) { $('rate').textContent = ''; lastBytes = 0; return; }
   let bytes = 0, h = 0, weak = false;
   for (const pc of pcs) (await pc.getStats()).forEach(r => { if (r.type === 'outbound-rtp') { bytes += r.bytesSent || 0; if (r.kind === 'video') { h = r.frameHeight || h; weak = weak || r.framesPerSecond < 14 && r.qualityLimitationReason !== 'none'; } } });
   const mbit = lastBytes && bytes > lastBytes ? (bytes - lastBytes) * 8 / 3e6 : 0; lastBytes = bytes;
   slow = weak && !film.paused ? slow + 1 : 0;
-  if (slow === 4 && $('qual').value !== 'low') stageMsg('Dein Upload ist knapp, das Bild ruckelt bei den anderen. Stell die Qualität eine Stufe niedriger.', 10000);
+  if (slow === 4 && $('qual').value !== 'low') stageMsg('Dein Upload ist knapp, das Bild ruckelt bei den anderen. Stell in den Einstellungen die Qualität niedriger.', 10000);
   $('rate').textContent = mbit > .02 && !film.paused ? 'Sendet ' + mbit.toFixed(1).replace('.', ',') + ' Mbit/s' + (h ? ', ' + h + 'p' : '') + (pcs.length > 1 ? ' an ' + pcs.length : '') : '';
 }, 3000);
 
-/* ---------- Eingehende Medien ---------- */
-let pending = [];
-function onCall(call) { if (!accept(call)) pending.push({ call, at: now() }); }
-/* Ein Anruf kann ankommen, bevor Teilnehmerliste oder Filmwahl da sind: kurz aufheben */
-function retryCalls() { const p = pending; pending = []; for (const x of p) if (!accept(x.call)) { if (now() - x.at < 15000) pending.push(x); else x.call.close(); } }
-function accept(call) {
-  const m = S.members.get(call.peer), meta = call.metadata || {};
-  if (!m) return false;
-  if (meta.type === 'film') {
-    if (S.lead || !S.src || S.src.kind !== 'file' || S.leader !== call.peer || meta.n !== S.src.n) return false;
-    if (S.filmIn) S.filmIn.close();
-    S.filmIn = call;
-    call.on('stream', st => {
-      if (S.filmIn !== call) return;
-      if (film.srcObject !== st) film.srcObject = st;
-      setVolume();
-      start(film);
-      if (!S.view.playing) stageMsg('Verbunden. Drückt Play, wenn alle bereit sind.', 0);
-    });
-    call.answer(undefined, { sdpTransform: filmAnswer });
-    guard(call, m);
-  } else if (meta.type === 'voice') {
-    hush(m);
-    m.voiceIn = call;
-    call.on('stream', st => {
-      if (m.voiceIn !== call) return;
-      if (!m.audio) { m.audio = document.createElement('audio'); m.audio.autoplay = true; m.audio.volume = $('voiceVol').value / 100; document.body.append(m.audio); }
-      if (m.audio.srcObject !== st) m.audio.srcObject = st;
-      start(m.audio);
-    });
-    call.answer();
-    guard(call, m);
-  } else call.close();
-  return true;
-}
-const blocked = new Set();
-function start(el) {
-  const p = el.play();
-  if (p) p.then(() => blocked.delete(el)).catch(e => { if (e.name === 'NotAllowedError') { blocked.add(el); $('unlock').hidden = false; } });
-}
-$('unlock').onclick = () => {
-  $('unlock').hidden = true;
-  capture.wake();
-  blocked.forEach(start);
-  if (S.lead && S.src && S.src.kind === 'file' && film.paused) act(true, film.currentTime);
-};
-
-/* ---------- Mikrofon ---------- */
-$('btnMic').onclick = async () => {
-  if (S.mic) {
-    S.mic.getTracks().forEach(t => t.stop()); S.mic = null;
-    for (const m of S.members.values()) if (m.voiceOut) { m.voiceOut.close(); m.voiceOut = null; }
-  } else {
-    try {
-      S.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      syncMedia();
-      if (!store.get('kopfh')) { say('Tipp: Mit Kopfhörern hört ihr kein Echo vom Film.'); store.set('kopfh', 1); }
-    } catch { say('Kein Zugriff aufs Mikrofon. Erlaube es in den Browser-Einstellungen.'); }
-  }
-  $('btnMic').setAttribute('aria-pressed', !!S.mic);
-  if (S.host) pushRoster(); else { send({ k: 'mic', on: !!S.mic }); paintSeats(); }
-  $('btnMic').lastElementChild.textContent = S.mic ? 'Mikro aus' : 'Mikro an';
-  $('btnMic').title = S.mic ? 'Mikrofon ausschalten' : 'Mikrofon einschalten';
-};
 /* ---------- YouTube ---------- */
 const yt = {
   player: null, ready: false, api: null, started: false, slow: .75, // YouTube kennt nur feste Stufen
@@ -1166,13 +1096,15 @@ function openStream() {
 /* ---------- Bedienleiste ---------- */
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
 let dragging = false;
+const fill = el => el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%');
+document.addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); });
 function paint() {
   if (!S.src) return;
   const t = curTime(), d = duration() || 0, p = nowPlaying();
   $('btnPlay').querySelector('use').setAttribute('href', p ? '#i-pause' : '#i-play');
   $('btnReady').hidden = p || !$('panel').hidden;
   $('btnPlay').setAttribute('aria-label', p ? 'Anhalten' : 'Abspielen');
-  if (!dragging) { $('seek').value = d ? t / d * 1000 : 0; $('time').textContent = fmt(t) + ' / ' + fmt(d); }
+  if (!dragging) { $('seek').value = d ? t / d * 1000 : 0; fill($('seek')); $('time').textContent = fmt(t) + ' / ' + fmt(d); }
   if (p && S.src.kind === 'file' && !S.lead && stageMsg.text && stageMsg.text.startsWith('Verbunden.')) stageMsg('');
 }
 setInterval(paint, 500);

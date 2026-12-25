@@ -12,9 +12,11 @@ Ein Film, mehrere Orte, ein Sofa: DateFlix ist eine Web-App, mit der 2 bis 4 Per
 - **Gemeinsame Steuerung:** Alle können abspielen, anhalten und spulen
 - **Aufeinander warten:** Hinkt jemand hinterher, laufen die anderen kurz langsamer. Bei längeren Ladepausen hält der Film an und geht danach von selbst weiter
 - **Anhalten bei Abbruch:** Verliert jemand die Verbindung, stoppt der Film bei allen
-- **Austausch:** Sprachanruf, Chat und Emojis, die über den Film fliegen
+- **Austausch:** Sprachchat, Textchat und Emojis, die über den Film fliegen
+- **Viele Formate:** MP4, MOV, WebM, MKV und TS, auch mit Dolby-Digital- oder DTS-Ton und mehreren Tonspuren
 - **Zutritt:** Passwort und Freigabe jedes Gastes durch den Gastgeber
 - **Bereit-Haken:** zeigt, ob alle startklar sind
+- **Updates nach Wunsch:** automatisch oder von Hand in den Einstellungen
 - **Eigener Server:** Vermittlung und TURN lassen sich selbst betreiben
 
 ## So geht's
@@ -34,7 +36,17 @@ Gäste entfernen: als Gastgeber oben auf den Namen klicken.
 | YouTube | ja | ja | nur Play, Pause und Position |
 | Netflix, Disney+ usw. | nein | Chrome oder Edge mit Erweiterung | nur Play, Pause, Position und Titel-Link |
 
-**Eigene Datei:** Am besten MP4 mit H.264 und AAC-Ton. AC3 und DTS bleiben oft stumm. Zum Senden eignet sich ein PC oder Mac mit Chrome oder Edge.
+### Videoformate
+
+| Format | Verhalten |
+|---|---|
+| MP4, MOV, WebM | spielen direkt |
+| MKV | spielt in Chrome und Edge meist direkt, sonst wird es vorher auf dem Gerät umgepackt |
+| TS, M2TS | werden vorher auf dem Gerät umgepackt |
+| Ton in AC3, E-AC3 oder DTS | wird vorher auf dem Gerät umgewandelt |
+| AVI, WMV, FLV, Dolby TrueHD | nicht möglich, vorher mit [HandBrake](https://handbrake.fr) umwandeln |
+
+Beim Umpacken bleibt das Bild unverändert. Nötig ist kurzzeitig freier Speicher in Größe des Films. Untertitel aus der Datei werden nicht angezeigt. Ob H.265 läuft, hängt vom sendenden Gerät ab. Zum Senden eignet sich ein PC oder Mac mit Chrome oder Edge.
 
 | Qualität | Upload pro Gast |
 |---|---|
@@ -56,7 +68,11 @@ Die Erweiterung verbindet sich nur mit der App unter `mrkero.github.io`. Für ei
 
 **Nur die App:** Dateien in ein Repository laden und unter *Settings > Pages* den Branch `main` auswählen. Es gibt keinen Build-Schritt.
 
-**Eigener Server:** Mit Docker laufen [PeerServer](https://github.com/peers/peerjs-server) für die Vermittlung, [coturn](https://github.com/coturn/coturn) als TURN-Server und [Caddy](https://caddyserver.com) für https. Alles Nötige liegt im Ordner `server` des Download-Pakets. Die Daten trägt man auf der Startseite unter **Eigener Server** ein, Gäste bekommen sie über den Einladungslink.
+**Eigener Server:** Mit Docker laufen [PeerServer](https://github.com/peers/peerjs-server) für die Vermittlung, [coturn](https://github.com/coturn/coturn) als TURN-Server und [Caddy](https://caddyserver.com) für https. Alles Nötige liegt im Ordner `server` des Download-Pakets. Die Daten trägt man auf der Startseite im Zahnrad unter **Eigener Server** ein, Gäste bekommen sie über den Einladungslink.
+
+## Neue Fassung veröffentlichen
+
+Die App hält ihre installierte Fassung fest und prüft jede Datei mit der Prüfsumme aus `version.json`. Nach eigenen Änderungen müssen dort Versionsnummer und Prüfsummen (SHA-256) angepasst werden, außerdem `VERSION` in `app.js`.
 
 ## Datenschutz
 
@@ -70,7 +86,7 @@ Die Erweiterung verbindet sich nur mit der App unter `mrkero.github.io`. Für ei
 
 HTML, CSS und JavaScript ohne Framework. Der Gastgeber verteilt Steuerung und Chat, Filme gehen direkt vom Sender an jeden Gast, die Stimme jeder an jeden.
 
-Verwendet werden [PeerJS](https://github.com/peers/peerjs) (MIT) und die Schrift [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (SIL OFL 1.1).
+Verwendet werden [PeerJS](https://github.com/peers/peerjs) (MIT) und [Mediabunny](https://github.com/Vanilagy/mediabunny) mit den Erweiterungen für AC3 und DTS (MPL 2.0, enthalten Teile von FFmpeg).
 
 ---
 

@@ -1,0 +1,21 @@
+{
+ "version": "1.3.0",
+ "neu": "Neues Design, Sprachchat repariert, MKV und weitere Formate, Einstellungen.",
+ "files": {
+  "index.html": "5043534ff31fd782e11d5fc999130019a41870c29e405a4a481ab4b5d1dbb0a6",
+  "style.css": "6ee9f4be71cf799a9b0909d375a5675819843e8225f5864a68c99022c0c3acdd",
+  "app.js": "4e78716d093159354613f424566005a5ff14ea1b85aa420eea8f99fb134b2950",
+  "medien.js": "dfcdf1631847aa35ab3cf125cdcf8ec68c210904c2aef6ce22edf8b390910e37",
+  "format.js": "b8a84514b4389e0362190035c97ad9656456930274723ae63c44f1a2e5c57aaa",
+  "update.js": "890f7caafb6466c65e11d3336fe3fc90c6927e8526cca76408b109262038a250",
+  "peerjs.min.js": "95f57b9e94e1b96c829145b3f3ef0d04b332c9bda0567e144bed70d13712e3d0",
+  "mediabunny.min.mjs": "e3792bdb58f6ea8de3d74a30b380057661a7621447a54df21090a0b3c8da8d8b",
+  "mediabunny-ac3.min.mjs": "2544c01d52a6d8520ed03e34c7df5445aed5d03bf7dec53236f5e635040d4f22",
+  "mediabunny-dts.min.mjs": "fb26d7cd72b810e658d81a3b852142ed03f0417032e5fedea486d8d44184bcc6",
+  "manifest.json": "5c5e9b9885887de8f9765e4659c480f88cf684c689ff535b6ef9939c5433641c",
+  "icon-180.png": "80b1261913523a31e1c2c222aeac6dd86bcd19c6d829de1309f1bfe5a9f54af4",
+  "icon-192.png": "cb263b708316297234625687e5ca55d2f730ec455f79badf191984fcbdab2022",
+  "icon-512.png": "fedf21953c37e20afd0cdcc57edcd2cc89ede25506021f85e0864dba2c831fac",
+  "dateflix-erweiterung.zip": "8526f16ad69926071ad530215121d121eaafa356311cb15e1c5d00e548c22297"
+ }
+}

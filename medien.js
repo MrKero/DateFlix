@@ -69,7 +69,7 @@ function onSig(x) {
   let L = m[x.kind];
   if (x.sdp && x.sdp.type === 'offer') {
     if (x.kind === 'voice' && !(m.id < S.id)) return;
-    if (x.kind === 'film' && (S.lead || !S.src || S.src.kind !== 'file' || S.leader !== m.id || x.n !== S.src.n)) return;
+    if (x.kind === 'film' && (S.lead || !S.src || !sent() || S.leader !== m.id || x.n !== S.src.n)) return;
     if (!L || L.sid !== x.sid) {
       closeLink(m, x.kind);
       L = newLink(m, x.kind, false, x.sid); L.n = x.n;
@@ -97,7 +97,7 @@ function onSig(x) {
 /* Nach jeder Änderung im Raum: fehlende Verbindungen aufbauen */
 function syncMedia() {
   for (const m of S.members.values()) {
-    if (S.lead && S.src && S.src.kind === 'file' && capture.live() && !m.film) callFilm(m);
+    if (S.lead && sent() && capture.live() && !m.film) callFilm(m);
     if (!m.voice && S.id < m.id) { // die Stimm-Leitung steht immer, auch solange alle stumm sind
       const L = newLink(m, 'voice', true);
       L.tx = L.pc.addTransceiver('audio', { direction: 'sendrecv' });

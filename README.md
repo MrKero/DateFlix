@@ -8,7 +8,7 @@ Ein Film, mehrere Orte, ein Sofa: DateFlix ist eine Web-App, mit der 2 bis 4 Per
 
 ## Funktionen
 
-- **Drei Filmquellen:** eigene Videodatei, YouTube oder Streamingdienste wie Netflix und Disney+
+- **Fünf Filmquellen:** eigene Videodatei, YouTube, Streamingdienste wie Netflix und Disney+, geteilter Bildschirm oder Stream-Link
 - **Gemeinsame Steuerung:** Alle können abspielen, anhalten und spulen
 - **Aufeinander warten:** Hinkt jemand hinterher, laufen die anderen kurz langsamer. Bei längeren Ladepausen hält der Film an und geht danach von selbst weiter
 - **Anhalten bei Abbruch:** Verliert jemand die Verbindung, stoppt der Film bei allen
@@ -40,7 +40,17 @@ Gäste entfernen kann nur der Gastgeber (Stern am Namen): oben auf eine Person t
 | Eigene Datei | ja | ja | Bild und Ton als Livestream |
 | YouTube | ja | ja | nur Play, Pause und Position |
 | Netflix, Disney+ usw. | nur Anzeige der Stelle | Chrome oder Edge mit Erweiterung | nur Play, Pause, Position und Titel-Link |
+| Bildschirm, Fenster oder Tab | nur zuschauen | ja | Bild und Ton als Livestream |
+| Stream-Link (.m3u8) | ja | ja | nur Link, Play, Pause und Position |
 | Jede andere App, per Countdown | ja | ja | nur Play, Pause und Position |
+
+### Bildschirm teilen
+
+Geht vom PC oder Mac aus. Ton gibt es am zuverlässigsten mit einem Tab in Chrome oder Edge. Kopiergeschützte Filme bleiben schwarz. Handy-Browser erlauben das Teilen nicht. Als Umweg lässt sich das Handy auf den Rechner spiegeln und dort das Fenster teilen.
+
+### Stream-Link
+
+Der Link muss mit `https://` beginnen und `.m3u8` enthalten. Der Anbieter muss das Abspielen auf fremden Seiten zulassen. Kopiergeschützte Sender werden abgelehnt. Live-Bilder laufen genau gleich, wenn der Sender die Uhrzeit mitschickt, sonst werden nur Play und Pause abgeglichen. Bitte nur Streams teilen, die dafür freigegeben sind.
 
 ### Videoformate
 
@@ -86,6 +96,7 @@ Die App hält ihre installierte Fassung fest und prüft jede Datei mit der Prüf
 - Kein Konto, kein Tracking, keine Speicherung von Chat oder Film durch die App
 - Ohne eigenen Server vermittelt der öffentliche Dienst PeerJS die Verbindung. Er sieht IP-Adressen und Raumcode. Zur Adressermittlung wird außerdem ein STUN-Server von Google benutzt
 - Bei einer Direktverbindung können die Teilnehmer gegenseitig ihre IP-Adresse sehen. Mit eigenem TURN-Server lässt sich das abstellen
+- Bei YouTube und Stream-Links lädt jedes Gerät direkt beim Anbieter, der dabei die IP-Adresse sieht. Fremde Stream-Links öffnen erst nach Zustimmung
 - Das Passwort wird nie übertragen, die Geräte beweisen nur, dass sie es kennen
 
 ## Sicherheit
@@ -101,7 +112,7 @@ Die App hält ihre installierte Fassung fest und prüft jede Datei mit der Prüf
 
 HTML, CSS und JavaScript ohne Framework. Der Gastgeber verteilt Steuerung und Chat, Filme gehen direkt vom Sender an jeden Gast, die Stimme jeder an jeden.
 
-Verwendet werden [PeerJS](https://github.com/peers/peerjs) (MIT) und [Mediabunny](https://github.com/Vanilagy/mediabunny) mit den Erweiterungen für AC3 und DTS (MPL 2.0, enthalten Teile von FFmpeg) und [hevc.js](https://github.com/lid-labs/hevc.js) (MIT).
+Verwendet werden [PeerJS](https://github.com/peers/peerjs) (MIT) und [Mediabunny](https://github.com/Vanilagy/mediabunny) mit den Erweiterungen für AC3 und DTS (MPL 2.0, enthalten Teile von FFmpeg), [hevc.js](https://github.com/lid-labs/hevc.js) (MIT) und [hls.js](https://github.com/video-dev/hls.js) (Apache 2.0).
 
 ---
 

@@ -4,8 +4,8 @@
    Der Gastgeber verteilt Nachrichten im Raum. */
 
 const $ = id => document.getElementById(id);
-const VERSION = '1.10.0';
-const PROTO = 6; // Sprache zwischen den Geräten: muss bei allen gleich sein
+const VERSION = '1.11.0';
+const PROTO = 7; // Sprache zwischen den Geräten: muss bei allen gleich sein
 const PREFIX = 'dateflix-kerem-';
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const QUAL = {
@@ -396,8 +396,10 @@ function tooMuch(g, k) {
   if (l.length >= r[0]) return true;
   l.push(now()); return false;
 }
+/* Bild und Ton kommen über WebRTC vom Vorführenden: Datei oder geteilter Bildschirm */
+const sent = () => !!S.src && (S.src.kind === 'file' || S.src.kind === 'screen');
 const mayControl = () => S.host || !S.only || S.lead;
-function setOnly(on) { S.only = on; saveHost(); if (on && S.src && !S.lead && S.src.kind !== 'file') takeLead(); pushRoster(); paintOnly(); say(on ? 'Nur du steuerst jetzt den Film' : 'Alle dürfen den Film steuern'); }
+function setOnly(on) { S.only = on; saveHost(); if (on && S.src && !S.lead && !sent()) takeLead(); pushRoster(); paintOnly(); say(on ? 'Nur du steuerst jetzt den Film' : 'Alle dürfen den Film steuern'); }
 function paintOnly() { document.body.classList.toggle('watch', !mayControl()); $('chooseT').textContent = mayControl() ? 'Was schaut ihr?' : 'Der Admin wählt den Film aus'; }
 
 function fromGuest(g, m) {
@@ -505,7 +507,7 @@ function welcome(c, d) {
   if (S.mic) send({ k: 'mic', on: true });
   if (d.src && d.leader && d.leader !== S.id) followSrc(d.src, d.leader);
   else if (S.lead && S.src) { send({ k: 'src', src: S.src }); beat(); }   // ich war weg und gebe weiter vor
-  else if (!d.src && S.src && S.src.kind !== 'file') takeLead();          // Gastgeber hat neu geladen
+  else if (!d.src && S.src && !sent()) takeLead();          // Gastgeber hat neu geladen
   else if (d.src) followSrc(d.src, d.leader);
   else if (S.src) noSrc();
   syncMedia();
@@ -521,7 +523,7 @@ function lostHost(c) {
   // Rausgeflogen: auch hier anhalten, damit beide an derselben Stelle bleiben
   if (S.src && nowPlaying()) {
     if (S.lead) act(false, curTime());
-    else if (S.src.kind === 'file') S.view = { ...S.view, t: viewTime(), playing: false, at: now() };
+    else if (sent()) S.view = { ...S.view, t: viewTime(), playing: false, at: now() };
     else { S.want = { playing: false, t: curTime(), at: now() }; adapter().apply(false, S.want.t); }
   }
   brake(null); S.hold = null;
@@ -579,14 +581,14 @@ function micHint(m, on) { if (on && !m.mic && !S.mic && now() - (m.hintAt || -1e
 function gone(m, how) {
   setTyping(m.id, false);
   cleanup(m);
-  if (how !== 'swap') say(m.name + { bye: ' ist gegangen', kick: ' wurde entfernt' }[how] || m.name + ' hat die Verbindung verloren');
+  if (how !== 'swap') say(m.name + ({ bye: ' ist gegangen', kick: ' wurde entfernt' }[how] || ' hat die Verbindung verloren'));
   const was = nowPlaying();
   if (S.leader === m.id && S.src) {
-    if (S.src.kind !== 'file') { if (S.host) { S.known = true; takeLead(); } }
+    if (!sent()) { if (S.host) { S.known = true; takeLead(); } }
     else if (how === 'bye' || how === 'kick') noSrc();
     else { S.view = { ...S.view, t: viewTime(), playing: false, at: now() }; stageMsg(m.name + ' überträgt den Film und ist gerade weg. Warte …', 0); }
   }
-  if (how === 'lost' && was && S.lead) { // anhalten, damit niemand etwas verpasst
+  if (how === 'lost' && was && S.lead && S.src.kind !== 'screen') { // anhalten, damit niemand etwas verpasst
     act(false, curTime());
     const t = 'Angehalten, weil ' + m.name + ' rausgeflogen ist.';
     stageMsg(t, 0); send({ k: 'note', t });
@@ -668,7 +670,7 @@ function showChooser(on) {
   $('invite').hidden = S.members.size >= S.cap - 1 || !S.host && !S.conn;
   $('btnReady').hidden = on || !S.src;
   $('choose').hidden = false;
-  $('bar').hidden = on || !S.src || S.src.kind === 'stream' && !ext.player && S.lead;
+  $('bar').hidden = on || !S.src || kanal.asking || S.src.kind === 'stream' && !ext.player && S.lead;
   stage.classList.toggle('clock', !!S.src && clockView());
   $('btnChange').hidden = on || !S.src;
   $('btnFilm').hidden = !on || !S.src;
@@ -677,7 +679,9 @@ function showChooser(on) {
 const chooseMsg = (t, calm) => { $('chooseMsg').textContent = t || ''; $('chooseMsg').classList.toggle('calm', !!calm); };
 document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => {
   chooseMsg('');
-  $('ytForm').hidden = b.dataset.src !== 'yt';
+  $('ytForm').hidden = b.dataset.src !== 'yt'; $('liveForm').hidden = b.dataset.src !== 'hls';
+  if (b.dataset.src === 'screen') pickScreen();
+  if (b.dataset.src === 'hls') { chooseMsg('Alle im Raum bekommen diesen Link. Stehen Zugangsdaten darin, gib ihn nicht weiter.', true); $('liveUrl').focus(); }
   if (b.dataset.src === 'file') $('fileIn').click();
   if (b.dataset.src === 'yt') $('ytUrl').focus();
   if (b.dataset.src === 'stream') {
@@ -719,6 +723,7 @@ function resetPlayers() {
   S.filmIn = null;
   capture.stop();
   if (film._strom) { film._strom.stop(); film._strom = null; }
+  kanal.close(); stage.classList.remove('mirror'); film.muted = false;
   film.pause(); film.srcObject = null; film.removeAttribute('src'); film.load();
   if (film._url) { URL.revokeObjectURL(film._url); film._url = null; }
   if (yt.player) { yt.player.destroy(); yt.player = null; }
@@ -736,6 +741,8 @@ function leadSrc(src, file) {
   S.want = { playing: false, t: 0, at: now() };
   send({ k: 'src', src });
   if (src.kind === 'file') openFile(file);
+  if (src.kind === 'screen') openScreen(file);
+  if (src.kind === 'hls') kanal.open(src);
   if (src.kind === 'yt') yt.open(src.id);
   if (src.kind === 'stream' || src.kind === 'uhr') openStream();
   
@@ -754,54 +761,59 @@ function noSrc(quiet) {
 }
 function followSrc(src, from) {
   if (!src || typeof src !== 'object') return;
-  if (!['file', 'yt', 'stream', 'uhr'].includes(src.kind)) { if (S.src && (from === S.leader || !S.members.has(S.leader)) && !S.lead) noSrc(true); return; }
+  if (!['file', 'yt', 'stream', 'uhr', 'screen', 'hls'].includes(src.kind)) { if (S.src && (from === S.leader || !S.members.has(S.leader)) && !S.lead) noSrc(true); return; }
   const again = !S.lead && S.src && S.src.n === src.n;
-  if (again && src.kind !== 'file') { S.src = src; S.leader = from; if (src.kind === 'stream') openStream(); return; }
+  if (again && src.kind !== 'file' && src.kind !== 'screen') { S.src = src; S.leader = from; if (src.kind === 'stream') openStream(); return; }
   resetPlayers();
   S.lead = false; S.leader = from; S.src = src; S.known = false; // Stand des anderen noch unbekannt
   S.want = { playing: false, t: 0, at: now() };
-  S.view = { playing: false, t: 0, dur: 0, at: now() };
+  S.view = { playing: src.kind === 'screen', t: 0, dur: 0, at: now() };
   
-  if (src.kind === 'file') stageMsg('Warte auf das Bild …', 0);
+  if (sent()) stageMsg('Warte auf das Bild …', 0);
+  if (src.kind === 'hls') kanal.open(src);
   if (src.kind === 'yt' && /^[\w-]{11}$/.test(src.id)) yt.open(src.id);
   if (src.kind === 'stream' || src.kind === 'uhr') openStream();
   if (!again) setReady(false);
   showChooser(false);
+  if (src.kind === 'screen' && !again) say(nameOf(from) + ' teilt den Bildschirm');
   if (src.title && !again) say(nameOf(from) + ' zeigt: ' + String(src.title).slice(0, 120));
 }
 
 /* ---------- Gemeinsame Steuerung ---------- */
 function adapter() {
   if (!S.src) return null;
-  return S.src.kind === 'yt' ? yt : S.src.kind === 'stream' ? ext : S.src.kind === 'uhr' ? uhr : null;
+  return S.src.kind === 'yt' ? yt : S.src.kind === 'stream' ? ext : S.src.kind === 'uhr' ? uhr : S.src.kind === 'hls' ? kanal : null;
 }
 const expected = () => S.want.playing ? S.want.t + (now() - S.want.at) / 1000 : S.want.t;
 const viewTime = () => S.view.playing ? Math.min(S.view.t + (now() - S.view.at) / 1000, S.view.dur || 1e9) : S.view.t;
 
 function curTime() {
   if (!S.src) return 0;
-  if (S.src.kind === 'file') return S.lead ? film.currentTime : viewTime();
+  if (sent()) return S.lead ? film.currentTime : viewTime();
   return adapter().time();
 }
 function duration() {
   if (!S.src) return 0;
+  if (S.src.kind === 'screen') return 0;
   if (S.src.kind === 'file') return S.lead ? film.duration : S.view.dur;
   return adapter().duration();
 }
 function nowPlaying() {
   if (!S.src) return false;
+  if (S.src.kind === 'screen') return S.lead ? capture.live() : S.view.playing;
   if (S.src.kind === 'file') return S.lead ? !film.paused : S.view.playing;
   return S.want.playing;
 }
 
 /* Eigene Aktion: abspielen/anhalten ab Stelle t */
 function act(playing, t, auto) {
-  if (!S.src) return;
+  if (!S.src || S.src.kind === 'screen') return; // Live: nichts anzuhalten
   if (!auto && !mayControl()) return stageMsg('Nur der Admin steuert den Film.');
   if (!auto && S.hold) { S.hold = null; send({ k: 'note', t: '' }); }
   if (playing && S.lead && /^(Angehalten|Warte)/.test(stageMsg.text)) { stageMsg(''); send({ k: 'note', t: '' }); }
   if (!playing) brake(null);
   const d = duration();
+  if (playing && S.src.kind === 'hls') t = kanal.first(t);
   t = clamp(t || 0, 0, isFinite(d) && d > 0 ? Math.max(0, d - .2) : 1e9);
   S.localAct = now();
   if (S.src.kind === 'file') {
@@ -821,7 +833,7 @@ function act(playing, t, auto) {
 }
 /* Der Player selbst hat etwas getan, z. B. Klick direkt ins Netflix-Fenster */
 function playerEvent(playing, t) {
-  if (!S.src || S.src.kind === 'file') return;
+  if (!S.src || sent()) return;
   if (!mayControl()) { if (S.known && (playing !== S.want.playing || Math.abs(t - expected()) > 2.5) && now() - (S.applied || -1e9) > 1200) applyWant(); return; }
   const samePos = Math.abs(t - expected()) < 2.5;
   if (playing === S.want.playing && samePos) return;
@@ -850,10 +862,11 @@ function onSync(m) {
 function beat(playing = nowPlaying(), t = curTime()) {
   if (!S.src) return;
   const b = { k: 'beat', playing, t, dur: isFinite(duration()) ? duration() : 0 };
-  if (S.src.kind !== 'file') {
+  if (!sent()) {
     if (!adapter().ready) return;
     S.want = { playing, t, at: now() };
     if (S.src.kind === 'stream') b.url = ext.url;
+    if (S.src.kind === 'hls') b.mode = kanal.mode();
     b.floor = playing ? floorTime() : null;
     brake(b.floor);
   }
@@ -863,7 +876,8 @@ function onBeat(m) {
   if (!S.src) return;
   S.known = true;
   const t = (+m.t || 0) + (m.playing ? (+m.lag || 0) / 1000 : 0);
-  if (S.src.kind === 'file') {
+  if (S.src.kind === 'hls') kanal.leadMode = String(m.mode || '');
+  if (sent()) {
     if (now() - S.localAct > 600 || !!m.playing === S.view.playing) S.view = { playing: !!m.playing, t, dur: +m.dur || 0, at: now() };
     return paint();
   }
@@ -890,6 +904,7 @@ function frozen() { // Zuschauer einer übertragenen Datei: kommt noch Bild an?
 }
 setInterval(() => { if (S.src && S.src.kind === 'file' && !S.lead) frozen(); }, 500);
 function sendPos() {
+  if (S.src.kind === 'screen') return; // ein stehendes Bild ist hier normal
   if (S.src.kind === 'file') return send({ k: 'pos', t: 0, playing: S.view.playing, buf: frozen() });
   const a = adapter();
   if (a.ready && S.src.kind !== 'uhr') send({ k: 'pos', t: a.time(), playing: a.playing(), buf: a.buffering(), fresh: !a.started || now() - (S.applied || -1e9) < 4000 });
@@ -910,7 +925,7 @@ function brake(floor) {
   if (want) stageMsg('Läuft kurz langsamer, damit alle aufholen.', 3000);
 }
 setInterval(() => {
-  if (!S.lead || !S.src) return;
+  if (!S.lead || !S.src || S.src.kind === 'screen') return;
   const file = S.src.kind === 'file', a = adapter();
   if (S.hold) {
     const el = now() - S.hold.at, g = S.members.get(S.hold.id), self = S.hold.id === S.id;
@@ -919,7 +934,7 @@ setInterval(() => {
     if (el > 20000 || el > (file ? 4000 : 2500) && ok) { S.hold = null; S.lastHold = now(); act(true, curTime(), true); }
     return;
   }
-  if (!nowPlaying() || !connected() || now() - (S.lastHold || -1e9) < 20000 || now() - S.localAct < 4000) return;
+  if (!nowPlaying() || !connected() || now() - (S.lastHold || -1e9) < 20000 || now() - Math.max(S.localAct, S.applied || -1e9) < 4000) return;
   const mine = curTime();
   let late = reporting().find(g => g.bufAt && now() - g.bufAt > 2000 || !file && mine - posNow(g) > LAG.hold);
   if (!late && a && a.ready && a.started) { S.bufAt = a.buffering() ? S.bufAt || now() : 0; if (S.bufAt && now() - S.bufAt > 3000) late = { id: S.id, name: S.name }; }
@@ -968,7 +983,7 @@ film.addEventListener('playing', () => {
 
 /* Rahmen passt sich dem Film an, damit keine schwarzen Balken entstehen */
 function setShape() {
-  const own = S.src && S.src.kind === 'file' && film.videoWidth;
+  const own = S.src && (sent() || S.src.kind === 'hls') && film.videoWidth;
   stage.style.setProperty('--ar', own ? clamp(film.videoWidth / film.videoHeight, .5, 3).toFixed(4) : '1.7778');
 }
 for (const ev of ['loadedmetadata', 'resize', 'emptied']) film.addEventListener(ev, setShape);
@@ -1216,13 +1231,17 @@ const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s /
 let dragging = false;
 const fill = el => el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%');
 document.addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); });
+const liveNow = () => S.src.kind === 'screen' || S.src.kind === 'hls' && kanal.ready && kanal.live();
 function paint() {
   if (!S.src) return;
   const t = curTime(), d = duration() || 0, p = nowPlaying();
   $('btnPlay').querySelector('use').setAttribute('href', p ? '#i-pause' : '#i-play');
-  $('btnReady').hidden = p || !$('panel').hidden;
+  $('btnReady').hidden = p || !$('panel').hidden || kanal.asking;
   $('btnPlay').setAttribute('aria-label', p ? 'Anhalten' : 'Abspielen');
-  if (!dragging) { $('seek').value = d ? t / d * 1000 : 0; fill($('seek')); $('time').textContent = d ? fmt(t) + ' / ' + fmt(d) : fmt(t); }
+  if (!dragging) { $('seek').value = d ? t / d * 1000 : 0; fill($('seek')); $('time').textContent = liveNow() ? 'Live' : d ? fmt(t) + ' / ' + fmt(d) : fmt(t); }
+  $('btnPlay').hidden = S.src.kind === 'screen';
+  $('btnBack').hidden = $('btnFwd').hidden = S.src.kind === 'screen' || S.src.kind === 'hls' && kanal.ready && kanal.lose();
+  $('btnStop').hidden = !(S.src.kind === 'screen' && S.lead);
   $('seek').hidden = !d;
   if (p && S.src.kind === 'file' && !S.lead && stageMsg.text && stageMsg.text.startsWith('Verbunden.')) stageMsg('');
 }
@@ -1252,7 +1271,7 @@ $('seek').onchange = () => { dragging = false; act(nowPlaying(), $('seek').value
 function setVolume() {
   const v = +$('vol').value;
   if (capture.gain) capture.gain.gain.value = v / 100; // im Canvas-Weg darf film.volume nicht mitübertragen werden
-  if (!(S.lead && !capture.native)) film.volume = v / 100; else film.volume = 1;
+  if (!(S.lead && !capture.native && S.src && S.src.kind === 'file')) film.volume = v / 100; else film.volume = 1;
   yt.volume(v);
 }
 $('vol').oninput = setVolume;

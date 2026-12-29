@@ -118,8 +118,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
 .choices i{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:#fff;background:#e62e68}
 .choices button:nth-child(2) i{background:#7a52e0}.choices button:nth-child(3) i{background:#bf5a15}
 .choices b{display:block;font-weight:600}.choices small{color:var(--dim);font-size:14px}
-#ytForm{display:flex;gap:8px;margin-top:12px}
-#ytUrl{flex:1;min-width:0;background:var(--field);border:0;border-radius:99px;padding:13px 18px}
+#ytForm,#liveForm{display:flex;gap:8px;margin-top:12px}
+#ytUrl,#liveUrl{flex:1;min-width:0;background:var(--field);border:0;border-radius:99px;padding:13px 18px}
 #streamBox p{max-width:46ch}#streamBox ol{text-align:left;margin:0;padding-left:22px;max-width:46ch}
 #streamBox a.primary{text-decoration:none}
 #unlock{z-index:6;background:#000a;width:100%;color:#fff}
@@ -251,7 +251,7 @@ body.cinema.idle .reactrow,body.cinema.idle #chatForm:not(:focus-within){opacity
 #menu button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;padding:0 14px;border-radius:16px;text-align:left}
 #menu button:hover{background:var(--field)}#menu .red{color:var(--red)}
 .mini[aria-pressed=true]{background:var(--tintbg);color:#fff}
-.choices button:nth-child(4) i{background:#1a7f86}
+.choices button:nth-child(4) i{background:#2b62c9}.choices button:nth-child(5) i{background:#b3261e}.choices button:nth-child(6) i{background:#1a7f86}
 #stage.clock{background:none;color:inherit;overflow:visible;aspect-ratio:auto;min-height:330px;width:100%}
 #stage.clock #streamBox{background:none;padding-bottom:86px;gap:10px;color:var(--text)}
 #clockT{font-size:clamp(64px,19vw,120px);line-height:1;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
@@ -282,7 +282,7 @@ body{position:fixed;inset:0;min-height:0}
 #stage.clock.pick{min-height:0}
 #emojis button{display:grid;place-items:center;padding:0}
 #btnEmo{color:var(--dim)}#btnEmo svg{width:28px;height:28px}
-.watch .choices,.watch #ytForm,.watch #btnChange{display:none}
+.watch .choices,.watch #ytForm,.watch #liveForm,.watch #btnChange{display:none}
 .watch .barrow>button:not(#btnCinema):not(#btnFill),.watch #seek{opacity:.4}
 .watch .jump{display:none}
 .kbchat #talk footer,.kbchat .options,.kbchat .reactrow{display:none}
@@ -390,3 +390,21 @@ body.cinema #typing::before{display:none}
 #invite .round{color:var(--tint)}#invite .round.primary{padding:0;color:var(--on)}
 #invite .done{color:var(--good)!important;background:var(--glass)}
 #btnPaste{width:40px;height:40px;margin-right:-8px;border-radius:50%;display:grid;place-items:center;color:var(--tint);background:var(--field);flex:none}
+
+/* Bildschirm teilen und Stream-Link */
+#btnStop{width:auto;border-radius:99px;padding:0 14px;font-size:14px;font-weight:600;white-space:nowrap}
+#stage.mirror #film{visibility:hidden}
+@media(min-width:600px) and (min-height:621px){
+  .choices{grid-template-columns:1fr 1fr}
+  .choices button:nth-child(2)::before{display:none}
+  .choices button:nth-child(odd)::before{right:0}
+}
+@media(max-width:599px) and (max-height:700px),(max-height:520px){
+  .choices{grid-template-columns:repeat(3,1fr);gap:6px}
+  .choices button{flex-direction:column;justify-content:center;text-align:center;gap:4px;padding:6px 4px;min-height:0;border-radius:16px}
+  .choices i{width:28px;height:28px;border-radius:8px}.choices i svg{width:18px;height:18px}
+  .choices b{font-size:12.5px;line-height:1.15}
+}
+#stage.mirror::after{content:"Du teilst deinen Bildschirm";position:absolute;inset:0;display:grid;place-items:center;color:#cfc8d6;pointer-events:none}
+#stage.mirror.pick::after{display:none}
+@media(min-width:900px) and (min-height:621px){#choose{width:min(620px,100%);max-width:none}}

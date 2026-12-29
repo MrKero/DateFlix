@@ -1,0 +1,48 @@
+# DateFlix: eigener Server. Vorher env.beispiel.txt als .env speichern und ausfüllen.
+services:
+  caddy:            # https mit automatischem Zertifikat
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN fehlt in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./app:/srv/app:ro
+      - caddy_data:/data
+    depends_on: [peer]
+
+  peer:             # Vermittlung: bringt die Geräte zusammen
+    image: peerjs/peerjs-server
+    restart: unless-stopped
+    command: ["--port", "9000", "--path", "/peer", "--proxied", "true"]
+
+  turn:             # leitet verschlüsselte Daten weiter, wenn keine Direktverbindung klappt
+    image: coturn/coturn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49359
+      - --fingerprint
+      - --lt-cred-mech
+      - --realm=${DOMAIN}
+      - --user=${TURN_USER:?TURN_USER fehlt in .env}:${TURN_PASS:?TURN_PASS fehlt in .env}
+      - --external-ip=${PUBLIC_IP:?PUBLIC_IP fehlt in .env}
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      # Kein Zugriff über TURN auf private Netze
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+
+volumes:
+  caddy_data:
